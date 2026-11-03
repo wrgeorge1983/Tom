@@ -1,0 +1,14 @@
+# Apcela IAC mapping for this project: the modules in infrastructure-modules
+# it owns, the Terragrunt directories in infrastructure-as-code that deploy
+# it, and the repos that belong to the same body of work. Recorded here
+# because directory names alone do not reveal it. Coding agents read this
+# via the `iac` skill; it is also just a map for humans.
+modules:
+  - name: app-tom
+deployments:
+  - core-dev/app-tom
+  - core-prod/app-tom
+related:
+  - repo: Apcela/tom-customization
+    why: deployment-specific customization layered onto the tom image
+    editable: true
