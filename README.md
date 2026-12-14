@@ -117,7 +117,7 @@ container in 'docker-compose.yml')
 - [Parsing Guide](https://wrgeorge1983.github.io/Tom/latest/real/parsing/) - TextFSM and TTP parsing
 
 Additional references:
-- [Roadmap](./ROADMAP.md) - Development roadmap and completed features
+- [Roadmap](./ROADMAP.md) - Development roadmap
 - [Custom Templates](./templates/README.md) - Adding your own parsing templates
 
 ## Inspiration
