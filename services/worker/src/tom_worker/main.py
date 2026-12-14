@@ -20,6 +20,7 @@ from tom_worker.jobs import (
 )
 from tom_worker.monitoring import heartbeat_task
 from tom_worker.Plugins.base import CredentialPluginManager
+from tom_worker.retry_handler import RETRY_STATE_KEY
 from .config import settings
 
 # Configure logging before creating the queue
@@ -161,36 +162,55 @@ async def main():
         else:
             logger.debug(f"No json in job.kwargs: {job.kwargs}")
 
-        # Determine status and error
-        status = "success" if job.status == "complete" else "failed"
         error = str(job.error) if job.error else None
+        requeued = job.status == saq.Status.QUEUED
 
-        # Calculate duration
+        if requeued and error == "cancelled":
+            # A poll that found the device busy, or a cancellation at worker
+            # shutdown. Neither is an outcome of running the job.
+            logger.debug(
+                f"Worker {worker_id}: Requeued job {job.id} "
+                f"for device {device} (dequeue {job.attempts})"
+            )
+            return
+
+        status = "success" if job.status == saq.Status.COMPLETE else "failed"
+
         duration = None
         if "job_start_time" in ctx:
             duration = time.time() - ctx["job_start_time"]
 
-        # Log job completion
+        retry_state = job.meta.get(RETRY_STATE_KEY, {})
+        progress = (
+            f"execution {retry_state.get('executions', '?')}"
+            f"/{retry_state.get('budget', '?')}, dequeue {job.attempts}"
+        )
+
         if status == "success":
             logger.info(
                 f"Worker {worker_id}: Completed job {job.id} "
-                f"for device {device} in {duration:.2f}s "
-                f"(attempt {job.attempts})"
+                f"for device {device} in {duration:.2f}s ({progress})"
             )
         else:
-            # Extract error summary for logging
+            # The last line of the error usually has the actual exception
             error_summary = "Unknown error"
             if error:
-                # Get last line of error which usually has the actual exception
                 error_lines = error.strip().split("\n")
                 if error_lines:
                     error_summary = error_lines[-1][:200]
 
-            logger.error(
-                f"Worker {worker_id}: FAILED job {job.id} "
-                f"for device {device} after {duration:.2f}s "
-                f"(attempt {job.attempts}): {error_summary}"
-            )
+            if requeued:
+                logger.warning(
+                    f"Worker {worker_id}: Execution failed for job {job.id} "
+                    f"for device {device} after {duration:.2f}s ({progress}), "
+                    f"retrying in {job.retry_delay:.1f}s: {error_summary}"
+                )
+            else:
+                logger.error(
+                    f"Worker {worker_id}: FAILED job {job.id} "
+                    f"for device {device} after {duration:.2f}s ({progress}): "
+                    f"{error_summary}"
+                )
 
         # Record stats
         await record_job_stats(

@@ -7,16 +7,13 @@ class TomException(Exception):
     pass
 
 
-class GatingException(TomException):
-    pass
-
-
-class TransientException(TomException):
-    pass
-
-
 class PermanentException(TomException):
     """Permanent failures that should not be retried."""
+    pass
+
+
+class GatingException(PermanentException):
+    """The device stayed busy for the job's whole max_queue_wait."""
     pass
 
 

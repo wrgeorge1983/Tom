@@ -1,16 +1,11 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from typing import Optional
 
 import redis.asyncio as redis
 import saq.types
 
-from tom_worker.exceptions import (
-    AuthenticationException,
-    GatingException,
-    PermanentException,
-)
+from tom_worker.exceptions import PermanentException
 from tom_worker.retry_handler import RetryHandler
 
 logger = logging.getLogger(__name__)
@@ -73,45 +68,38 @@ async def device_lease(
     redis_client: redis.Redis,
     device_id: str,
     job_id: str,
-    max_queue_wait: Optional[int] = None,
+    max_queue_wait: int,
 ):
     """
-    Async context manager for acquiring a device semaphore with retry handling.
+    Async context manager that holds the device lease for one execution.
 
     Handles:
-    - Semaphore acquisition with time-based retry budget
-    - Restoration of normal retry settings after lease acquired
+    - Failing a job that has outlived its maximum lifetime
+    - Polling a busy device, within the max_queue_wait budget
+    - Retry accounting for the execution (see retry_handler)
     - Marking non-retryable errors (auth failures, permanent errors)
-    - Automatic lease release on exit
+    - Lease release on exit
 
     Usage:
         async with device_lease(ctx, redis_client, device_id, job_id, max_queue_wait):
             async with await SomeAdapter.from_model(model, creds) as adapter:
                 result = await adapter.send_commands(commands)
     """
-    semaphore = DeviceSemaphore(redis_client=redis_client, device_id=device_id)
-    lease_acquired = await semaphore.acquire_lease(job_id)
+    job = ctx["job"]
+    RetryHandler.check_lifetime(job, max_queue_wait)
 
-    # Handle device busy with time-based retry budget.
-    # GatingException triggers a SAQ retry.  We catch it and re-raise as
-    # CancelledError so SAQ takes its quiet retry path (job.retry("cancelled"))
-    # instead of logging a full traceback via logger.exception().
-    try:
-        RetryHandler.handle_device_busy(ctx, device_id, lease_acquired, max_queue_wait)
-    except GatingException:
+    semaphore = DeviceSemaphore(redis_client=redis_client, device_id=device_id)
+    if not await semaphore.acquire_lease(job_id):
+        RetryHandler.handle_device_busy(job, device_id, max_queue_wait)
+        # SAQ re-queues a cancelled job without logging a traceback or
+        # treating it as a failure.
         raise asyncio.CancelledError()
 
     try:
-        # Restore original retry settings now that we have the lease
-        # This ensures other errors (network, auth) get normal retry behavior
-        RetryHandler.restore_original_settings(ctx)
+        RetryHandler.begin_execution(job, device_id)
         yield semaphore
-    except (AuthenticationException, PermanentException) as e:
-        # Mark job as non-retryable by setting retries = attempts
-        # This prevents SAQ from retrying authentication failures
-        job = ctx.get("job")
-        if job:
-            job.retries = job.attempts
+    except PermanentException as e:
+        job.retries = job.attempts
         logger.error(f"Non-retryable error for {device_id}: {e}")
         raise
     finally:
