@@ -11,6 +11,14 @@ Completed work is recorded in the release tags and git history.
 
 Reliability of the path that touches devices.
 
+- Jobs aborted by SAQ's sweep
+  - SAQ's periodic sweep aborts any job in the active list whose stored status
+    is not yet `ACTIVE`, and every job is in that state for a moment after each
+    dequeue
+  - Seen as healthy jobs ending `aborted` with the error `swept`
+  - Device-busy polling multiplies the dequeues, and with them the exposure
+  - Check whether a newer SAQ fixes it; otherwise report it upstream and reduce
+    the exposure
 - Adapter options end to end
   - Carry `adapter_options` from inventory through the job models to Netmiko
     and Scrapli

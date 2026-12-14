@@ -46,6 +46,12 @@ async def run_jobs(queue, redis_client, device: Device, count: int, deadline: fl
     def startup(ctx):
         ctx["redis_client"] = redis_client
 
+    # SAQ's sweep aborts any job it finds in the active list whose stored status
+    # is not yet ACTIVE, which is true of every job for a moment after dequeue.
+    # A worker sweeps as it starts. Sweeping here first takes the 60s sweep lock,
+    # so the worker's own sweeps do nothing for the length of the test.
+    await queue.sweep()
+
     worker = saq.Worker(queue, functions=[("device_job", device.job)], startup=startup)
     worker_task = asyncio.create_task(worker.start())
 
