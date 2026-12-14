@@ -11,13 +11,6 @@ Completed work is recorded in the release tags and git history.
 
 Reliability of the path that touches devices.
 
-- Retry budget overruns
-  - Jobs have been observed being re-attempted far past their retry budget on
-    1.4.8, alongside repeated Paramiko `No existing session` connection
-    failures
-  - Trace why the budget is exceeded
-  - Determine whether a controller wait timeout leaves the job retrying with
-    no caller waiting for it
 - Adapter options end to end
   - Carry `adapter_options` from inventory through the job models to Netmiko
     and Scrapli
@@ -28,16 +21,36 @@ Reliability of the path that touches devices.
 - Cisco ASA sessions that start at an already-privileged prompt
   - These fail with `Unable to enter enable mode`
   - Fix through adapter options, not a `cisco_asa` special case in the adapter
-- Worker tests
+- Adapter tests
   - Integration tests for both adapters against a real SSH endpoint
     (containerlab or vrnetlab)
   - Cover connect, multiple commands, config push, authentication failure, and
     timeout
-- Run tests in CI
-  - Controller and worker suites on pull requests and before images are
-    published
+  - Retry accounting and the job lifecycle are covered; the adapters are not
 - API key authentication error messages
   - Distinguish a missing API key header from a present but rejected key
+- Logging: fix
+  - Worker lines identify a device only by host address, and controller lines
+    only by inventory name. Carry the inventory name into the job so the two
+    can be matched.
+  - No line states a job's age. Finding jobs that had outlived their purpose
+    required decoding creation time from the job id.
+- Logging: volume, to talk through before changing
+  - A failed connection writes the full traceback more than once: SAQ logs it,
+    and Tom logs lines derived from it. One busy deployment wrote about 90,000
+    lines a day, most of them tracebacks and access-log lines. Candidate: one
+    summary line at WARNING, traceback at DEBUG.
+  - SAQ's own INFO lines (`Processing`, `Retrying`, `Finished`) repeat what
+    Tom logs for each job. Candidate: SAQ logger at WARNING by default.
+  - `Starting job` is logged at INFO on every poll of a busy device, every two
+    seconds for each waiting job.
+  - `paramiko.transport` logs at INFO for every connection.
+  - Health check and metrics scrape requests each write an access-log line.
+- Device-busy polling, to talk through
+  - A job waiting for a busy device is re-queued every two seconds. Each poll
+    is a dequeue, with its own log lines and Redis writes, and jobs are not
+    served in arrival order.
+  - Alternatives: wait for the lease inside the job, or queue per device.
 
 ## Next
 
@@ -86,3 +99,6 @@ Not planned. Listed so the decision is visible.
 ## Housekeeping
 
 - Close #5: the NetBox inventory plugin shipped in v0.14.0
+- The worker's signal handler calls the async `worker.stop()` without awaiting
+  it, and SAQ replaces the handler when it starts. Remove it or make it work.
+- Type-check errors in the worker, mostly item access on SAQ's context
