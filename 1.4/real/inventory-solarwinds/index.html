@@ -501,6 +501,19 @@ TOM_PLUGIN_SOLARWINDS_PORT=17774
       adapter_driver: cisco_ios
       credential_id: default
 </code></pre>
+<h3 id="adapter-options">Adapter Options</h3>
+<p>A mapping's <code>action</code> can set <a href="../adapter-options/">adapter options</a> for every device it matches:</p>
+<pre><code class="language-yaml">plugin_solarwinds_device_mappings:
+  - match:
+      vendor: &quot;dell&quot;
+    action:
+      adapter: netmiko
+      adapter_driver: dell_force10
+      credential_id: default
+      adapter_options:
+        conn_timeout: 30
+</code></pre>
+<p>The options are checked against the mapping's adapter when the controller starts.</p>
 <h3 id="match-criteria">Match Criteria</h3>
 <table>
 <thead>

@@ -482,7 +482,7 @@ arista-spine:
 <tr>
 <td><code>adapter_options</code></td>
 <td><code>{}</code></td>
-<td>Additional options passed to the adapter</td>
+<td>Connection options for the adapter. See <a href="../adapter-options/">Adapter Options</a>.</td>
 </tr>
 </tbody>
 </table>
@@ -563,17 +563,17 @@ arista-spine:
 </table>
 <p>See the <a href="https://github.com/ktbyers/netmiko">Netmiko</a> and <a href="https://carlmontanari.github.io/scrapli/">Scrapli</a> documentation for complete driver lists.</p>
 <h2 id="adapter-options">Adapter Options</h2>
-<p>Pass adapter-specific options via <code>adapter_options</code>. These are passed directly to the underlying library (Netmiko or Scrapli), so any option supported by the library can be used here.</p>
+<p>Set connection options for a device with <code>adapter_options</code>:</p>
 <pre><code class="language-yaml">slow-device:
   host: &quot;10.0.0.50&quot;
   adapter: &quot;netmiko&quot;
   adapter_driver: &quot;cisco_ios&quot;
   credential_id: &quot;default&quot;
   adapter_options:
-    timeout: 60
-    global_delay_factor: 2
+    conn_timeout: 30
+    read_timeout_override: 60
 </code></pre>
-<p>See the <a href="https://github.com/ktbyers/netmiko">Netmiko</a> and <a href="https://carlmontanari.github.io/scrapli/">Scrapli</a> documentation for available options.</p>
+<p>See <a href="../adapter-options/">Adapter Options</a> for the options each adapter accepts. Options outside that list are rejected.</p>
 <h2 id="filterable-fields">Filterable Fields</h2>
 <p>The YAML plugin supports filtering on these fields:</p>
 <table>

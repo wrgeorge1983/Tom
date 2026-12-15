@@ -542,6 +542,28 @@ plugin_nautobot_default_adapter: netmiko
 plugin_nautobot_default_driver: cisco_ios
 </code></pre>
 <p>Leave <code>adapter_field</code> and <code>driver_field</code> empty (or omit them) to use defaults.</p>
+<h2 id="adapter-options">Adapter Options</h2>
+<p><a href="../adapter-options/">Adapter options</a> are read from a JSON custom field or from a mapping in config context. They are off until <code>adapter_options_field</code> is set.</p>
+<p>From a custom field of type JSON:</p>
+<pre><code class="language-yaml">plugin_nautobot_adapter_options_source: custom_field
+plugin_nautobot_adapter_options_field: tom_adapter_options
+</code></pre>
+<p>The field's value on a device is a JSON object:</p>
+<pre><code class="language-json">{&quot;conn_timeout&quot;: 30, &quot;read_timeout_override&quot;: 60}
+</code></pre>
+<p>From config context, which lets one definition cover every device of a platform or role:</p>
+<pre><code class="language-yaml">plugin_nautobot_adapter_options_source: config_context
+plugin_nautobot_adapter_options_field: tom.adapter_options
+</code></pre>
+<pre><code class="language-json">{
+  &quot;tom&quot;: {
+    &quot;adapter_options&quot;: {
+      &quot;password_as_secret&quot;: true
+    }
+  }
+}
+</code></pre>
+<p>A device with no value gets no adapter options. A value that is not an object is ignored, and the controller logs a warning naming the device.</p>
 <h2 id="device-filtering">Device Filtering</h2>
 <p>Filter which devices Tom includes in its inventory:</p>
 <pre><code class="language-yaml"># Only include Active and Planned devices
@@ -666,6 +688,16 @@ curl -X POST &quot;http://localhost:8000/api/device/router1/send_command&quot; \
 <td><code>default_driver</code></td>
 <td><code>cisco_ios</code></td>
 <td>Netmiko/Scrapli driver name</td>
+</tr>
+<tr>
+<td><code>adapter_options_source</code></td>
+<td><code>custom_field</code></td>
+<td><code>custom_field</code> or <code>config_context</code></td>
+</tr>
+<tr>
+<td><code>adapter_options_field</code></td>
+<td><code>""</code></td>
+<td>Field name or config context path (empty = no adapter options)</td>
 </tr>
 <tr>
 <td><code>default_port</code></td>
