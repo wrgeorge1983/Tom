@@ -11,6 +11,7 @@ from tom_controller.config import Settings
 from tom_controller.exceptions import TomNotFoundException
 from tom_controller.inventory.inventory import DeviceConfig
 from tom_controller.Plugins.inventory.record_fields import read_mapping
+from tom_controller.validation import adapter_options_problem
 
 logger = logging.getLogger(__name__)
 
@@ -298,6 +299,12 @@ class NetBoxInventoryPlugin(InventoryPlugin):
             # Convert to dict list, preserving device name as Caption
             result = []
             for device in devices:
+                if problem := adapter_options_problem(
+                    self._get_adapter(device), self._get_adapter_options(device)
+                ):
+                    logger.error(
+                        f"Inventory entry for '{device.name}' is invalid: {problem}"
+                    )
                 result.append(
                     {
                         "Caption": device.name,  # pyright: ignore [reportAttributeAccessIssue]

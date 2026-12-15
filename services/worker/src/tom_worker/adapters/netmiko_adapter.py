@@ -146,13 +146,27 @@ class NetmikoAdapter:
             options=model.adapter_options,
         )
 
-    def _send_commands(self, commands: list[str]) -> dict[str, str]:
+    @staticmethod
+    def _read_limit(timeout: Optional[float]) -> dict[str, float]:
+        """The argument that limits one command's output.
+
+        Passed with each command because read_timeout_override also applies
+        while logging in, where drivers depend on their own short limits. When
+        that option is set, Netmiko uses it instead of this.
+        """
+        return {"read_timeout": timeout} if timeout else {}
+
+    def _send_commands(
+        self, commands: list[str], timeout: Optional[float]
+    ) -> dict[str, str]:
         if self.connection is None:
             raise TomException("Connection not initialized")
         results = {}
 
         for command in commands:
-            result = self.connection.send_command(command)
+            result = self.connection.send_command(
+                command, **self._read_limit(timeout)
+            )
             while command in results:
                 n = re.match(r"(.*)_(\d+)$", command)
                 if n:
@@ -164,15 +178,30 @@ class NetmikoAdapter:
 
         return results
 
-    def _send_configs(self, config_lines: list[str]) -> str:
+    def _send_configs(self, config_lines: list[str], timeout: Optional[float]) -> str:
         if self.connection is None:
             raise TomException("Connection not initialized")
-        return self.connection.send_config_set(config_lines)
+        return self.connection.send_config_set(
+            config_lines, **self._read_limit(timeout)
+        )
 
-    async def send_commands(self, commands: list[str]) -> dict[str, str]:
-        return await asyncio.to_thread(self._send_commands, commands=commands)
+    async def send_commands(
+        self, commands: list[str], timeout: Optional[float] = None
+    ) -> dict[str, str]:
+        """Run commands and return the output of each.
 
-    async def send_configs(self, config_lines: list[str]) -> str:
+        :param timeout: Seconds to wait for each command's output, unless the
+            device's read_timeout_override says otherwise. Netmiko's own limit
+            applies without either.
+        """
+        return await asyncio.to_thread(self._send_commands, commands, timeout)
+
+    async def send_configs(
+        self, config_lines: list[str], timeout: Optional[float] = None
+    ) -> str:
         """Send a list of configuration lines to the device.
-        returns the full transcript of the configuration session."""
-        return await asyncio.to_thread(self._send_configs, config_lines=config_lines)
+        returns the full transcript of the configuration session.
+
+        :param timeout: As for send_commands, for each line
+        """
+        return await asyncio.to_thread(self._send_configs, config_lines, timeout)

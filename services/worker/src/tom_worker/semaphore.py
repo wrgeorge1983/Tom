@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 import redis.asyncio as redis
 import saq.types
 
+from tom_worker.device_line import DeviceLine
 from tom_worker.exceptions import PermanentException
 from tom_worker.job_hooks import log_job_start
 from tom_worker.retry_handler import RetryHandler
@@ -130,7 +131,8 @@ async def device_lease(
 
     Handles:
     - Failing a job that has outlived its maximum lifetime
-    - Polling a busy device, within the max_queue_wait budget
+    - Waiting for the jobs accepted before this one (see DeviceLine)
+    - Polling until it is this job's turn, within the max_queue_wait budget
     - Retry accounting for the execution (see retry_handler)
     - Renewing the lease for as long as the execution runs
     - Marking non-retryable errors (auth failures, permanent errors)
@@ -146,8 +148,9 @@ async def device_lease(
     label = device_label or device_id
     RetryHandler.check_lifetime(job, max_queue_wait)
 
+    line = DeviceLine(redis_client, device_id, job.queue)
     semaphore = DeviceSemaphore(redis_client=redis_client, device_id=device_id)
-    if not await semaphore.acquire_lease(job_id):
+    if not await line.is_next(job) or not await semaphore.acquire_lease(job_id):
         RetryHandler.handle_device_busy(job, label, max_queue_wait)
         # SAQ re-queues a cancelled job without logging a traceback or
         # treating it as a failure.
@@ -160,8 +163,9 @@ async def device_lease(
         yield semaphore
     except PermanentException as e:
         job.retries = job.attempts
-        logger.error(f"Job {job_id}: Non-retryable error for {label}: {e}")
+        logger.debug(f"Job {job_id}: Non-retryable error for {label}: {e}")
         raise
     finally:
         renewal.cancel()
+        await line.expect_outcome(job)
         await semaphore.release_lease(job_id)

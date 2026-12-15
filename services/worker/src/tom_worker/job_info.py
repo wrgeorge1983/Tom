@@ -16,6 +16,8 @@ class JobInfo:
     host: str = "unknown"
     # How log lines identify the device. See tom_shared.models.device_label.
     label: str = "unknown"
+    # What the device's lease and line are kept under, or None without a device.
+    device_id: Optional[str] = None
     commands: list[str] = field(default_factory=list)
     credential_id: Optional[str] = None
 
@@ -32,10 +34,12 @@ def job_info(job: Job) -> JobInfo:
     except (KeyError, TypeError, ValueError):
         return JobInfo()
 
+    port = data.get("port", 22)
     credential = data.get("credential") or {}
     return JobInfo(
         host=host,
-        label=device_label(host, data.get("port", 22), data.get("device_name")),
+        label=device_label(host, port, data.get("device_name")),
+        device_id=f"{host}:{port}",
         commands=data.get("commands") or [],
         credential_id=credential.get("credential_id"),
     )

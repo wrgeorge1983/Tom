@@ -125,7 +125,7 @@ Returns plain text with commands separated:
 - `commands`: Array of strings or CommandSpec objects
 - `wait` (bool): Wait for job completion
 - `raw_output` (bool): Return plain text output (requires `wait=true`)
-- `timeout` (int): Timeout in seconds when wait=true
+- `timeout` (int): Seconds each attempt may spend on the device, including connecting. With `wait=true`, also how long the request waits for a result. Default: 10
 - `parse` (bool): Default parse setting for commands
 - `parser` ("textfsm" or "ttp"): Default parser
 - `include_raw` (bool): Default include raw with parsed
@@ -157,7 +157,7 @@ You do **not** include `conf t` or `end` in the config lines -- the adapter hand
 #### Request body fields
 - `config_lines` (required): List of configuration commands to apply
 - `wait` (bool): Wait for job completion
-- `timeout` (int): Timeout in seconds (default: 10)
+- `timeout` (int): Seconds each attempt may spend on the device, including connecting. With `wait=true`, also how long the request waits for a result. Default: 10
 - `retries` (int): Number of retries on transient failures (default: 3)
 - `max_queue_wait` (int): Max seconds to wait for device semaphore (default: 300)
 - `username`/`password`: Optional credential override
@@ -210,7 +210,7 @@ These endpoints bypass inventory lookup and connect directly to hosts. They supp
 **Optional fields:**
 - `port` (default: 22): SSH port
 - `wait` (default: false): Wait for job completion
-- `timeout` (default: 10): Timeout in seconds
+- `timeout` (default: 10): Seconds each attempt may spend on the device, including connecting. With `wait=true`, also how long the request waits for a result.
 - `raw_output` (default: false): Return plain text output
 - `parse` (default: false): Parse output using TextFSM/TTP
 - `parser` (default: "textfsm"): Parser to use ("textfsm" or "ttp")

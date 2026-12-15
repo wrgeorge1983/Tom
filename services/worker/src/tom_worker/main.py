@@ -1,7 +1,6 @@
 import asyncio
 import signal
 import logging
-import sys
 import uuid
 from importlib.metadata import version as get_version
 
@@ -19,23 +18,16 @@ from tom_worker.jobs import (
     send_configs_scrapli,
 )
 from tom_worker.job_hooks import after_job_process, before_job_process
+from tom_worker.log_setup import configure_logging
 from tom_worker.monitoring import heartbeat_task
 from tom_worker.Plugins.base import CredentialPluginManager
 from tom_worker.queue import TomQueue
 from .config import settings
 
 # Configure logging before creating the queue
-logging.basicConfig(
-    level=settings.log_level,  # Set root to DEBUG
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    handlers=[logging.StreamHandler(sys.stdout)],
-)
+configure_logging(settings.log_level)
 
 logger = logging.getLogger(__name__)
-
-# Enable debug logging for SAQ
-saq_logger = logging.getLogger("saq")
-saq_logger.setLevel(settings.log_level)
 
 queue = TomQueue.from_url(settings.redis_url)
 

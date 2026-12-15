@@ -1,5 +1,7 @@
 """Tests for Nautobot inventory plugin."""
 
+import logging
+from types import SimpleNamespace
 import pytest
 from unittest.mock import MagicMock, Mock
 
@@ -443,3 +445,35 @@ class TestNeedsConfigContext:
             assert plugin._needs_config_context() is True
         finally:
             _cleanup_mock()
+
+
+def test_listing_devices_reports_invalid_adapter_options(caplog):
+    """One bad device is reported, and the rest are still listed."""
+    try:
+        plugin = _create_plugin({"adapter_options_field": "tom_options"})
+        devices = [
+            SimpleNamespace(
+                name=name,
+                custom_fields={"tom_options": options},
+                primary_ip4=SimpleNamespace(address="192.0.2.1/24"),
+            )
+            for name, options in [
+                ("router1", {"con_timeout": 20}),
+                ("router2", {"conn_timeout": 20}),
+            ]
+        ]
+        plugin.nb = SimpleNamespace(
+            dcim=SimpleNamespace(
+                devices=SimpleNamespace(filter=lambda **filters: devices)
+            )
+        )
+
+        with caplog.at_level(logging.ERROR):
+            nodes = plugin.list_all_nodes()
+
+        assert [node["Caption"] for node in nodes] == ["router1", "router2"]
+        (record,) = caplog.records
+        assert "'router1'" in record.getMessage()
+        assert "adapter_options.con_timeout" in record.getMessage()
+    finally:
+        _cleanup_mock()

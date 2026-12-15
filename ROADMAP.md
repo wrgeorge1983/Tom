@@ -11,46 +11,10 @@ Completed work is recorded in the release tags and git history.
 
 Reliability of the path that touches devices.
 
-- Cisco ASA sessions that start at an already-privileged prompt
-  - These fail with `Unable to enter enable mode`
-  - `password_as_secret` in adapter options is the intended fix. It is tested
-    against a simulated device only; confirm it against one of the affected
-    ASAs.
-- Adapter options: remaining work
-  - Per-request overrides on the device endpoints. Options come from
-    inventory only, except on the raw endpoints.
-  - Check inventory options when inventory loads, so an invalid entry is
-    reported before a job is requested for that device
-  - Netmiko's limit for a command's output is 10 seconds unless
-    `read_timeout_override` is set, whatever `timeout` the request asks for.
-    Decide whether the request timeout should raise it.
-- Adapter tests: remaining work
-  - Run both adapters against real network operating systems (containerlab or
-    vrnetlab). The current tests use an in-process SSH server that behaves
-    like a device CLI.
-  - Cover the job functions that sit between the queue and the adapters
-- Logging: volume, to talk through before changing
-  - A failed connection writes the full traceback more than once: SAQ logs it,
-    and Tom logs lines derived from it. One busy deployment wrote about 90,000
-    lines a day, most of them tracebacks and access-log lines. Candidate: one
-    summary line at WARNING, traceback at DEBUG.
-  - SAQ's own INFO lines (`Processing`, `Retrying`, `Finished`) repeat what
-    Tom logs for each job. Candidate: SAQ logger at WARNING by default.
-  - `paramiko.transport` logs at INFO for every connection.
-  - Health check and metrics scrape requests each write an access-log line.
-  - Authentication writes an INFO line for every request (`Auth check`), and
-    three more when the request carries a JWT.
-- Device order: run the jobs for one device in the order they were accepted
-  - A job waiting for a busy device is re-queued every two seconds, and
-    whichever job polls first after the release gets the device. Two
-    configuration pushes sent without waiting can be applied out of order.
-  - Intended design: a waiting list per device in arrival order, with the
-    release handing the lease to the next job. Polling stays as the fallback.
-    The hard part is a waiting job that dies before its turn.
-  - Decide whether a job that is retried keeps its place
-  - Waiting inside the job was rejected, because each waiting job would hold a
-    worker slot. So was a queue per device, because SAQ workers serve one
-    fixed queue.
+- Adapter tests: remaining platforms
+  - `services/worker/tests/test_live_devices.py` runs read-only checks against
+    real devices. IOS, IOS-XE, NX-OS, ASA and PAN-OS pass. Arista EOS, Junos and
+    IOS-XR have not been run.
 
 ## Next
 

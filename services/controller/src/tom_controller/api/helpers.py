@@ -2,14 +2,29 @@ import asyncio
 import logging
 
 import saq
-from pydantic import BaseModel, ValidationError
+from redis.exceptions import RedisError
 from saq.job import Job, TERMINAL_STATUSES
 from saq import Status
+
+from tom_shared.device_line import join_line
+from tom_shared.models import (
+    NetmikoSendCommandModel,
+    NetmikoSendConfigModel,
+    ScrapliSendCommandModel,
+    ScrapliSendConfigModel,
+)
 
 from tom_controller.api.models import JobResponse
 from tom_controller.exceptions import TomJobEnqueueError
 
 logger = logging.getLogger(__name__)
+
+DeviceJobArguments = (
+    NetmikoSendCommandModel
+    | NetmikoSendConfigModel
+    | ScrapliSendCommandModel
+    | ScrapliSendConfigModel
+)
 
 # Polling intervals for the early-completion guard. These cover the window
 # where a very fast job (e.g. cache hit) might complete before the pubsub
@@ -76,18 +91,10 @@ async def _wait_for_job(job: Job, timeout: float) -> None:
                 pass
 
 
-def describe_validation_error(error: ValidationError) -> str:
-    """One line naming each invalid field and what is wrong with it."""
-    return "; ".join(
-        f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
-        for item in error.errors()
-    )
-
-
 async def enqueue_job(
     queue: saq.Queue,
     function_name: str,
-    args: BaseModel,
+    args: DeviceJobArguments,
     wait: bool = False,
     timeout: int = 10,
     retries: int = 3,
@@ -112,6 +119,15 @@ async def enqueue_job(
         raise TomJobEnqueueError(f"Failed to submit job to queue{label}: {e}") from e
 
     logger.info(f"Enqueued job {job.id}{label} with retries={job.retries}")
+
+    try:
+        await join_line(
+            queue.redis, f"{args.host}:{args.port}", job.id, job.queued
+        )
+    except RedisError as e:
+        # The job is accepted, and joins the line itself when a worker gets to
+        # it. Only its order relative to jobs sent right after it is at risk.
+        logger.warning(f"Job {job.id}{label} could not be put in line: {e}")
 
     if wait:
         try:

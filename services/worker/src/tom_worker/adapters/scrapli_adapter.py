@@ -130,9 +130,30 @@ class ScrapliAsyncAdapter:
             options=model.adapter_options,
         )
 
-    async def send_commands(self, commands: list[str]) -> dict[str, str]:
+    def _limit_commands(self, timeout: Optional[float]) -> None:
+        """Set how long to wait for each command's output from here on.
+
+        Scrapli also limits each read from the transport, so a command that
+        prints nothing for a while needs both limits raised.
+        """
+        limit = self.options.timeout_ops or timeout
+        if limit:
+            self.connection.timeout_ops = limit
+            if self.options.timeout_transport is None:
+                self.connection.timeout_transport = limit
+
+    async def send_commands(
+        self, commands: list[str], timeout: Optional[float] = None
+    ) -> dict[str, str]:
+        """Run commands and return the output of each.
+
+        :param timeout: Seconds to wait for each command's output, unless the
+            device's timeout_ops says otherwise. Scrapli's own limit applies
+            without either.
+        """
         if self.connection is None:
             raise TomException("Connection not initialized")
+        self._limit_commands(timeout)
         results = {}
         for command in commands:
             result = await self.connection.send_command(command)
@@ -147,11 +168,17 @@ class ScrapliAsyncAdapter:
 
         return results
 
-    async def send_configs(self, config_lines: list[str]) -> str:
+    async def send_configs(
+        self, config_lines: list[str], timeout: Optional[float] = None
+    ) -> str:
         """Send a list of configuration lines to the device.
-        returns the full transcript of the configuration session."""
+        returns the full transcript of the configuration session.
+
+        :param timeout: As for send_commands, for each line
+        """
         if self.connection is None:
             raise TomException("Connection not initialized")
+        self._limit_commands(timeout)
 
         result = await self.connection.send_configs(configs=config_lines)
         return result.result  # should be full transcript

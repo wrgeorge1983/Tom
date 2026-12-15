@@ -106,7 +106,8 @@ class RetryHandler:
             state["gating_start"] = now
             state["gating_polls"] = 0
             logger.info(
-                f"Job {job.id}: Device {device} busy, polling every "
+                f"Job {job.id}: Device {device} is busy or has earlier jobs "
+                f"waiting, polling every "
                 f"{RetryHandler.GATING_RETRY_INTERVAL}s for up to {max_queue_wait}s"
             )
 

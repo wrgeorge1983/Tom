@@ -103,7 +103,9 @@ async def send_commands_netmiko(ctx: saq.types.Context, json: str):
             async with await NetmikoAdapter.from_model(
                 model, credential_store
             ) as adapter:
-                result = await adapter.send_commands(needed_commands)
+                result = await adapter.send_commands(
+                    needed_commands, timeout=ctx["job"].timeout
+                )
                 if use_cache:
                     for command, value in result.items():
                         cache_key = cache_manager.generate_cache_key(
@@ -147,7 +149,9 @@ async def send_configs_netmiko(ctx: saq.types.Context, json: str):
         )
 
         async with await NetmikoAdapter.from_model(model, credential_store) as adapter:
-            result = await adapter.send_configs(model.config_commands)
+            result = await adapter.send_configs(
+                model.config_commands, timeout=ctx["job"].timeout
+            )
 
         execution_result = ConfigExecutionResult(transcript=result)
         return execution_result.model_dump()
@@ -219,7 +223,9 @@ async def send_commands_scrapli(ctx: saq.types.Context, json: str):
             async with await ScrapliAsyncAdapter.from_model(
                 model, credential_store
             ) as adapter:
-                result = await adapter.send_commands(needed_commands)
+                result = await adapter.send_commands(
+                    needed_commands, timeout=ctx["job"].timeout
+                )
                 if use_cache:
                     for command, value in result.items():
                         cache_key = cache_manager.generate_cache_key(
@@ -260,7 +266,9 @@ async def send_configs_scrapli(ctx: saq.types.Context, json: str):
         logger.info(f"Job {job_id}: Sending configuration to {device} [scrapli/{model.device_type}]")
 
         async with await ScrapliAsyncAdapter.from_model(model, credential_store) as adapter:
-            result = await adapter.send_configs(model.config_commands)
+            result = await adapter.send_configs(
+                model.config_commands, timeout=ctx["job"].timeout
+            )
 
         execution_result = ConfigExecutionResult(transcript=result)
 

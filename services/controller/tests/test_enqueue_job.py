@@ -6,6 +6,8 @@ These tests verify the three key behavioral paths:
 3. Normal success paths (wait=True completed, wait=False queued)
 """
 
+import asyncio
+import uuid
 from unittest.mock import AsyncMock
 
 import pytest
@@ -13,12 +15,15 @@ import saq
 from pydantic import BaseModel
 from saq import Status
 
+from tom_shared.device_line import line_key
+
 from tom_controller.api.helpers import enqueue_job
 from tom_controller.exceptions import TomJobEnqueueError
 
 
 class FakeArgs(BaseModel):
     host: str = "10.0.0.1"
+    port: int = 22
     command: str = "show version"
 
 
@@ -241,7 +246,7 @@ class TestWaitTimeout:
             "send_commands_netmiko",
             FakeArgs(),
             wait=True,
-            timeout=10,
+            timeout=1,
             job_label="router1",
         )
 
@@ -263,7 +268,7 @@ class TestWaitTimeout:
             "send_commands_netmiko",
             FakeArgs(),
             wait=True,
-            timeout=5,
+            timeout=1,
             job_label="router1",
         )
 
@@ -285,7 +290,7 @@ class TestWaitTimeout:
                 "send_commands_netmiko",
                 FakeArgs(),
                 wait=True,
-                timeout=10,
+                timeout=1,
                 job_label="router1",
             )
 
@@ -334,3 +339,18 @@ class TestJobLabel:
 
         enqueue_msg = [r.message for r in caplog.records if "Enqueuing" in r.message][0]
         assert " for " not in enqueue_msg
+
+
+@pytest.mark.integration
+async def test_jobs_are_in_line_for_their_device_in_the_order_accepted(queue):
+    """By the time a request is answered, so that a client's next request
+    cannot get ahead of it."""
+    args = FakeArgs(host=f"test-{uuid.uuid4().hex[:12]}")
+    accepted = []
+
+    for _ in range(5):
+        response = await enqueue_job(queue, "send_configs_netmiko", args)
+        accepted.append(queue.job_id(response.job_id))
+        in_line = await queue.redis.zrange(line_key(f"{args.host}:22"), 0, -1)
+        assert [job_id.decode() for job_id in in_line] == accepted
+        await asyncio.sleep(0.002)

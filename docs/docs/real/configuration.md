@@ -105,6 +105,12 @@ The validators detect:
 - **Unused plugin settings** (e.g., YAML plugin settings when Vault is selected)
 - **Missing required values** for the selected plugin
 
+## Logging
+
+At `log_level: info`, the worker writes one line for how each execution of a job ended, with the cause if it failed. Tracebacks are logged only for errors that do not come from a device, the network or the request. Set `debug` to see every traceback and what Netmiko, Scrapli and the SSH libraries log.
+
+The controller leaves successful `/health` and `/api/metrics` requests out of its access log, and logs authentication only when it fails. With `permit_logging_user_details: true` it also logs the user of each request made with a JWT.
+
 ## Common Settings
 
 ### Controller

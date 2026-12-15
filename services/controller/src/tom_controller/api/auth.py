@@ -75,7 +75,7 @@ async def _jwt_auth(token: str, providers: list[JWTValidator]) -> AuthResponse:
         logging.error(f"No matching provider found for issuer: {token_issuer}")
         raise TomAuthException("Invalid JWT token - issuer not found")
 
-    logging.info(f"Token issuer (unverified): {token_issuer}")
+    logging.debug(f"Token issuer (unverified): {token_issuer}")
 
     try:
         claims = await oauth_provider.validate_token(token)
@@ -140,7 +140,7 @@ async def _jwt_auth(token: str, providers: list[JWTValidator]) -> AuthResponse:
             f"JWT successfully validated by {oauth_provider.name} for user {user}"
         )
     else:
-        logging.info(f"JWT successfully validated by {oauth_provider.name}")
+        logging.debug(f"JWT successfully validated by {oauth_provider.name}")
 
     return {
         "method": "jwt",
@@ -166,9 +166,9 @@ async def jwt_auth(request: Request) -> AuthResponse:
 
     # Debug: Log token prefix only when PII logging is permitted
     if app_settings.permit_logging_user_details:
-        logging.info(f"Attempting JWT validation with token starting: {token[:50]}...")
+        logging.debug(f"Attempting JWT validation with token starting: {token[:50]}...")
     else:
-        logging.info("Attempting JWT validation")
+        logging.debug("Attempting JWT validation")
 
     # Check HTTPS requirement
     settings = request.app.state.settings
@@ -189,8 +189,7 @@ async def jwt_auth(request: Request) -> AuthResponse:
 async def do_auth(request: Request) -> AuthResponse:
     settings = request.app.state.settings
 
-    # Debug logging
-    logging.info(f"Auth check - auth_mode: {settings.auth_mode}")
+    logging.debug(f"Auth check - auth_mode: {settings.auth_mode}")
 
     if settings.auth_mode == "none":
         return {"method": "none", "user": None, "provider": None, "claims": None}

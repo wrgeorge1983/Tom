@@ -89,7 +89,7 @@ Send a single command to a device from inventory.
 | `command` | string | required | Command to execute |
 | `wait` | bool | false | Wait for job completion |
 | `raw_output` | bool | false | Return plain text output (requires wait=true) |
-| `timeout` | int | 10 | Timeout in seconds |
+| `timeout` | int | 10 | Seconds each attempt may spend on the device, including connecting. With `wait=true`, also how long the request waits for a result. See [Timeouts](#timeouts) |
 | `use_cache` | bool | false | Enable caching for this request |
 | `cache_ttl` | int | null | Override default TTL in seconds |
 | `cache_refresh` | bool | false | Force refresh, bypassing cache |
@@ -97,6 +97,7 @@ Send a single command to a device from inventory.
 | `parser` | string | "textfsm" | Parser to use ("textfsm" or "ttp") |
 | `template` | string | null | Explicit template name for parsing |
 | `include_raw` | bool | false | Include raw output with parsed result |
+| `adapter_options` | object | {} | [Adapter options](../real/adapter-options.md) for this request, on top of the device's own |
 | `username` | string | null | Override username (requires password) |
 | `password` | string | null | Override password (requires username) |
 
@@ -168,7 +169,7 @@ Raw output for multiple commands is formatted as:
 | `commands` | array | required | List of commands (strings or CommandSpec objects) |
 | `wait` | bool | false | Wait for job completion |
 | `raw_output` | bool | false | Return plain text output (requires wait=true) |
-| `timeout` | int | 10 | Timeout in seconds |
+| `timeout` | int | 10 | Seconds each attempt may spend on the device, including connecting. With `wait=true`, also how long the request waits for a result. See [Timeouts](#timeouts) |
 | `parse` | bool | false | Default parse setting for commands |
 | `parser` | string | "textfsm" | Default parser to use |
 | `include_raw` | bool | false | Default include raw with parsed |
@@ -176,7 +177,8 @@ Raw output for multiple commands is formatted as:
 | `cache_refresh` | bool | false | Force cache refresh |
 | `cache_ttl` | int | null | Cache TTL in seconds |
 | `retries` | int | 3 | Number of retries on transient failures |
-| `max_queue_wait` | int | 300 | Max seconds to wait for device semaphore |
+| `max_queue_wait` | int | 300 | Max seconds to wait for the job's turn on the device, for each execution. See [Order of jobs](#order-of-jobs) |
+| `adapter_options` | object | {} | [Adapter options](../real/adapter-options.md) for this request, on top of the device's own |
 | `username` | string | null | Override credentials |
 | `password` | string | null | Override credentials |
 
@@ -227,9 +229,10 @@ This endpoint is fundamentally different from `send_command`/`send_commands`:
 |-----------|------|---------|-------------|
 | `config_lines` | array | required | List of configuration commands to apply |
 | `wait` | bool | false | Wait for job completion |
-| `timeout` | int | 10 | Timeout in seconds |
+| `timeout` | int | 10 | Seconds each attempt may spend on the device, including connecting. With `wait=true`, also how long the request waits for a result. See [Timeouts](#timeouts) |
 | `retries` | int | 3 | Number of retries on transient failures |
-| `max_queue_wait` | int | 300 | Max seconds to wait for device semaphore |
+| `max_queue_wait` | int | 300 | Max seconds to wait for the job's turn on the device, for each execution. See [Order of jobs](#order-of-jobs) |
+| `adapter_options` | object | {} | [Adapter options](../real/adapter-options.md) for this request, on top of the device's own |
 | `username` | string | null | Override credentials |
 | `password` | string | null | Override credentials |
 
@@ -248,6 +251,23 @@ This endpoint is fundamentally different from `send_command`/`send_commands`:
 ```
 
 **Error handling:** Errors (connectivity issues, timeouts, authentication failures) are handled the same way as operational commands — the job moves to `FAILED` status with the error in the `error` field. CLI-level configuration errors (e.g. `% Invalid input`) are not currently detected; they will appear in the transcript.
+
+#### Timeouts
+
+`timeout` is the number of seconds each attempt may spend on the device, including connecting. An attempt that runs over is stopped, and retried if it has `retries` left, with the full `timeout` again. Waiting for other jobs on the same device does not count; `max_queue_wait` limits that.
+
+A single command may use all of it. The [adapter options](../real/adapter-options.md#command-timeouts) `read_timeout_override` and `timeout_ops` set a separate limit for each command.
+
+With `wait=true`, `timeout` is also how long the request waits for a result, counted from when the request arrives. A job that had to wait for the device, or was retried, can still be running when the request returns. See [Wait Timeout Behavior](#wait-timeout-behavior).
+
+#### Order of Jobs
+
+Jobs for the same device (the same host and port) run one at a time, in the order Tom accepted them. If you send two configuration changes one after the other with `wait=false`, the second starts only after the first has finished.
+
+- A job that fails and has retries left keeps its place, so later jobs wait until it succeeds or runs out of retries.
+- A job that fails for good does not stop the jobs behind it.
+- Results answered entirely from cache do not wait.
+- A job that waits longer than `max_queue_wait` for its turn fails.
 
 ### Raw/Direct Host Endpoints
 
@@ -309,7 +329,7 @@ Or with inline credentials:
 | `command` | string | required | Command to execute |
 | `port` | int | 22 | SSH port |
 | `wait` | bool | false | Wait for job completion |
-| `timeout` | int | 10 | Timeout in seconds |
+| `timeout` | int | 10 | Seconds each attempt may spend on the device, including connecting. With `wait=true`, also how long the request waits for a result. See [Timeouts](#timeouts) |
 | `raw_output` | bool | false | Return plain text output (requires wait=true) |
 | `parse` | bool | false | Parse output using TextFSM/TTP |
 | `parser` | string | "textfsm" | Parser to use ("textfsm" or "ttp") |

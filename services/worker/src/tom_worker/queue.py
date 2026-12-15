@@ -10,7 +10,10 @@ logger = logging.getLogger(__name__)
 
 
 class TomQueue(RedisQueue):
-    """A SAQ Redis queue whose sweep does not take jobs that are being started.
+    """A SAQ Redis queue for jobs that wait their turn for a device.
+
+    Adds what workers need to run those jobs in order (see DeviceLine), and a
+    sweep that does not take jobs that are being started.
 
     SAQ's sweep recovers jobs left on the active list by a worker that died.
     It takes any job there whose stored status is not yet active, and a worker
@@ -38,6 +41,33 @@ class TomQueue(RedisQueue):
         super().__init__(*args, **kwargs)
         self._sweep_seen = self.namespace("sweep_seen")
         self._snapshot_script = None
+        self._run_now_script = None
+
+    async def unfinished_job(self, job_id: str) -> Job | None:
+        """A job that SAQ is going to run or is running, or None."""
+        if await self.redis.zscore(self._incomplete, job_id) is None:
+            return None
+        return await self._get_job_by_id(job_id)
+
+    async def run_now(self, job_id: str) -> None:
+        """Queue a job that is waiting out a retry delay.
+
+        Does to one job what SAQ's schedule does to those that are due. A job
+        that is queued, running or finished is left as it is.
+        """
+        if self._run_now_script is None:
+            self._run_now_script = self.redis.register_script(
+                """
+                local scheduled = redis.call('ZSCORE', KEYS[1], ARGV[1])
+                if scheduled and tonumber(scheduled) > 0 then
+                    redis.call('ZADD', KEYS[1], 0, ARGV[1])
+                    redis.call('RPUSH', KEYS[2], ARGV[1])
+                end
+                """
+            )
+        await self._run_now_script(
+            keys=[self._incomplete, self._queued], args=[job_id], client=self.redis
+        )
 
     async def _sweep_snapshot(self, lock: int) -> list[tuple[bytes, bytes | None]]:
         """Take the sweep lock and read every job on the active list.

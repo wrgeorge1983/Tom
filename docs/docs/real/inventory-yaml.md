@@ -107,7 +107,7 @@ slow-device:
   credential_id: "default"
   adapter_options:
     conn_timeout: 30
-    read_timeout_override: 60
+    banner_timeout: 30
 ```
 
 See [Adapter Options](adapter-options.md) for the options each adapter accepts. Options outside that list are rejected.
