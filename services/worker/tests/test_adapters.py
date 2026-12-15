@@ -1,6 +1,7 @@
 """The adapters against an SSH server that behaves like a device CLI."""
 
 import asyncio
+import re
 import socket
 
 import asyncssh
@@ -16,6 +17,7 @@ from tom_shared.models import (
     ScrapliSendCommandModel,
 )
 from tom_worker.adapters import NetmikoAdapter, ScrapliAsyncAdapter
+from tom_worker.adapters.netmiko_adapter import QUESTION
 from tom_worker.credentials.credentials import SSHCredentials
 from tom_worker.exceptions import AuthenticationException
 
@@ -103,6 +105,62 @@ async def test_repeated_command_gets_its_own_result_key(device, make_adapter):
         results = await adapter.send_commands(["show clock", "show clock", "show clock"])
 
     assert list(results) == ["show clock", "show clock_1", "show clock_2"]
+
+
+@BOTH_ADAPTERS
+async def test_a_command_can_change_the_prompt(device, make_adapter):
+    async with make_adapter(device) as adapter:
+        results = await adapter.send_commands(
+            ["configure terminal", "interface Loopback0", "end", "show clock"]
+        )
+
+    assert device.config_lines == ["interface Loopback0"]
+    assert results["show clock"] == device.outputs["show clock"]
+
+
+@pytest.mark.parametrize("answer", ["", "y"])
+async def test_netmiko_answers_a_question_with_the_next_command(device, answer):
+    async with netmiko(device) as adapter:
+        results = await adapter.send_commands(["reload", answer, "show clock"])
+
+    assert device.reload_answers == [answer]
+    assert results["reload"] == "Proceed with reload? [confirm]"
+    assert "Reload answered" in results[answer]
+    assert results["show clock"] == device.outputs["show clock"]
+
+
+async def test_netmiko_read_timeout_names_the_command(device):
+    with pytest.raises(ReadTimeout, match="'show slow' did not finish.*1 of 2"):
+        async with netmiko(device) as adapter:
+            await adapter.send_commands(["show clock", "show slow"], timeout=1)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Proceed with reload? [confirm]",
+        "Save? [yes/no]: ",
+        "Do you want to continue? (y or n) ",
+        "This command will reboot the system. (y/n)?  [n] ",
+        "Commit this? [yes,no] (no) ",
+        "Destination filename [startup-config]? ",
+    ],
+)
+def test_questions_are_recognized(text):
+    assert re.search(QUESTION, "output\n" + text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "banner: continue? [confirm]\nrouter1#",
+        " description uplink (confirmed)",
+        "Interface status [up]",
+        "Any key to continue (y/n) was pressed",
+    ],
+)
+def test_ordinary_output_is_not_a_question(text):
+    assert not re.search(QUESTION, text)
 
 
 @BOTH_ADAPTERS

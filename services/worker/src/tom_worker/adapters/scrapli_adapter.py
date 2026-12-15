@@ -1,5 +1,4 @@
 import asyncio
-import re
 from dataclasses import dataclass, field
 from typing import Any, Optional, Type
 
@@ -13,6 +12,7 @@ from scrapli.driver.core import (
 )
 from scrapli.exceptions import ScrapliAuthenticationFailed, ScrapliTimeout
 
+from tom_shared.command_results import result_keys
 from tom_shared.models import (
     ScrapliAdapterOptions,
     ScrapliSendCommandModel,
@@ -155,16 +155,9 @@ class ScrapliAsyncAdapter:
             raise TomException("Connection not initialized")
         self._limit_commands(timeout)
         results = {}
-        for command in commands:
+        for command, key in zip(commands, result_keys(commands)):
             result = await self.connection.send_command(command)
-            while command in results:
-                n = re.match(r"(.*)_(\d+)$", command)
-                if n:
-                    command = n.group(1) + "_" + str(int(n.group(2)) + 1)
-                else:
-                    command = command + "_1"
-
-            results[command] = result.result
+            results[key] = result.result
 
         return results
 

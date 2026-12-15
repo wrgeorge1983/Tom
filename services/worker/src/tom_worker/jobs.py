@@ -121,7 +121,8 @@ async def send_commands_netmiko(ctx: saq.types.Context, json: str):
 
     # Create structured result with metadata
     execution_result = CommandExecutionResult(
-        data={command: results[command] for command in model.commands},
+        # In the order asked for, then any repeats under their own keys.
+        data={command: results[command] for command in model.commands} | results,
         meta={"cache": cache_metadata},
     )
 
@@ -241,7 +242,8 @@ async def send_commands_scrapli(ctx: saq.types.Context, json: str):
 
     # Create structured result with metadata
     execution_result = CommandExecutionResult(
-        data={command: results[command] for command in model.commands},
+        # In the order asked for, then any repeats under their own keys.
+        data={command: results[command] for command in model.commands} | results,
         meta={"cache": cache_metadata},
     )
 

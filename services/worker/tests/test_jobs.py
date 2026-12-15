@@ -135,6 +135,21 @@ async def test_command_job_only_asks_the_device_for_what_is_not_cached(
     assert device.commands.count("show version") == 2
 
 
+@COMMANDS
+async def test_command_job_returns_the_output_of_each_repeat(
+    run, device, job_function, model, device_type
+):
+    result = await run(
+        job_function,
+        model,
+        device_type,
+        commands=["show clock", "show version", "show clock"],
+        use_cache=False,
+    )
+
+    assert list(result["data"]) == ["show clock", "show version", "show clock_1"]
+
+
 @CONFIGS
 async def test_config_job_applies_the_lines(
     run, device, job_function, model, device_type

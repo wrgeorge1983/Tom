@@ -1,11 +1,12 @@
 import asyncio
 import re
 from dataclasses import dataclass
-from typing import Optional, Any
+from typing import Any, Optional
 
 from netmiko import ConnectHandler, BaseConnection
-from netmiko.exceptions import NetmikoAuthenticationException
+from netmiko.exceptions import NetmikoAuthenticationException, ReadTimeout
 
+from tom_shared.command_results import result_keys
 from tom_shared.models import (
     NetmikoAdapterOptions,
     NetmikoSendCommandModel,
@@ -14,6 +15,15 @@ from tom_shared.models import (
 from tom_worker.credentials.credentials import SSHCredentials
 from tom_worker.exceptions import TomException, AuthenticationException
 from tom_worker.Plugins.base import CredentialPlugin
+
+# The end of a line where the device has stopped to ask something, such as
+#   Proceed with reload? [confirm]
+#   Do you want to continue? (y or n)
+#   Destination filename [startup-config]?
+QUESTION = (
+    r"(?i:[(\[](?:y(?:es)?(?:/|,| or )no?|confirm)[)\]]|\]\?)"
+    r"[ \t:?]*(?:[(\[]\w*[)\]])?[ \t:?]*\Z"
+)
 
 
 class NetmikoAdapter:
@@ -146,6 +156,26 @@ class NetmikoAdapter:
             options=model.adapter_options,
         )
 
+    def _send_command(
+        self, command: str, timeout: Optional[float], is_answer: bool
+    ) -> str:
+        """Send a command and return its output, with the prompt that ends it."""
+        # Another mode, such as configuration, changes what follows the name.
+        name = re.escape(self.connection.base_prompt)
+        end = rf"(?m:^){name}[^\n>#$%]{{0,60}}[>#$%][ \t]*\Z|{QUESTION}"
+        if not is_answer:
+            # Finding the prompt sends a return, which would be the answer.
+            end = f"{re.escape(self.connection.find_prompt().strip())}|{end}"
+
+        return self.connection.send_command(
+            command,
+            expect_string=end,
+            # A device can act on an answer without echoing it.
+            cmd_verify=not is_answer,
+            strip_prompt=False,
+            **self._read_limit(timeout),
+        )
+
     @staticmethod
     def _read_limit(timeout: Optional[float]) -> dict[str, float]:
         """The argument that limits one command's output.
@@ -162,19 +192,20 @@ class NetmikoAdapter:
         if self.connection is None:
             raise TomException("Connection not initialized")
         results = {}
+        asked = False
 
-        for command in commands:
-            result = self.connection.send_command(
-                command, **self._read_limit(timeout)
-            )
-            while command in results:
-                n = re.match(r"(.*)_(\d+)$", command)
-                if n:
-                    command = n.group(1) + "_" + str(int(n.group(2)) + 1)
-                else:
-                    command = command + "_1"
-
-            results[command] = result.strip()
+        for command, key in zip(commands, result_keys(commands)):
+            try:
+                output = self._send_command(command, timeout, is_answer=asked)
+            except ReadTimeout as e:
+                raise ReadTimeout(
+                    f"{command!r} did not finish. Commands completed before it: "
+                    f"{len(results)} of {len(commands)}"
+                ) from e
+            asked = re.search(QUESTION, output) is not None
+            if not asked:
+                output = self.connection.strip_prompt(output)
+            results[key] = output.strip()
 
         return results
 
@@ -189,6 +220,9 @@ class NetmikoAdapter:
         self, commands: list[str], timeout: Optional[float] = None
     ) -> dict[str, str]:
         """Run commands and return the output of each.
+
+        A command's output also ends where the device asks for confirmation. The
+        next command is then the answer.
 
         :param timeout: Seconds to wait for each command's output, unless the
             device's read_timeout_override says otherwise. Netmiko's own limit
