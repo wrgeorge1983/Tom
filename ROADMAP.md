@@ -37,8 +37,6 @@ Reliability of the path that touches devices.
     vrnetlab). The current tests use an in-process SSH server that behaves
     like a device CLI.
   - Cover the job functions that sit between the queue and the adapters
-- API key authentication error messages
-  - Distinguish a missing API key header from a present but rejected key
 - Logging: fix
   - Worker lines identify a device only by host address, and controller lines
     only by inventory name. Carry the inventory name into the job so the two
@@ -58,6 +56,8 @@ Reliability of the path that touches devices.
     seconds for each waiting job.
   - `paramiko.transport` logs at INFO for every connection.
   - Health check and metrics scrape requests each write an access-log line.
+  - Authentication writes an INFO line for every request (`Auth check`), and
+    three more when the request carries a JWT.
 - Device-busy polling, to talk through
   - A job waiting for a busy device is re-queued every two seconds. Each poll
     is a dequeue, with its own log lines and Redis writes, and jobs are not
