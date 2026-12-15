@@ -176,7 +176,7 @@ Raw output for multiple commands is formatted as:
 | `cache_refresh` | bool | false | Force cache refresh |
 | `cache_ttl` | int | null | Cache TTL in seconds |
 | `retries` | int | 3 | Number of retries on transient failures |
-| `max_queue_wait` | int | 300 | Max seconds to wait for device semaphore |
+| `max_queue_wait` | int | 300 | Max seconds to wait for the job's turn on the device, for each execution. See [Order of jobs](#order-of-jobs) |
 | `username` | string | null | Override credentials |
 | `password` | string | null | Override credentials |
 
@@ -229,7 +229,7 @@ This endpoint is fundamentally different from `send_command`/`send_commands`:
 | `wait` | bool | false | Wait for job completion |
 | `timeout` | int | 10 | Timeout in seconds |
 | `retries` | int | 3 | Number of retries on transient failures |
-| `max_queue_wait` | int | 300 | Max seconds to wait for device semaphore |
+| `max_queue_wait` | int | 300 | Max seconds to wait for the job's turn on the device, for each execution. See [Order of jobs](#order-of-jobs) |
 | `username` | string | null | Override credentials |
 | `password` | string | null | Override credentials |
 
@@ -248,6 +248,15 @@ This endpoint is fundamentally different from `send_command`/`send_commands`:
 ```
 
 **Error handling:** Errors (connectivity issues, timeouts, authentication failures) are handled the same way as operational commands — the job moves to `FAILED` status with the error in the `error` field. CLI-level configuration errors (e.g. `% Invalid input`) are not currently detected; they will appear in the transcript.
+
+#### Order of Jobs
+
+Jobs for the same device (the same host and port) run one at a time, in the order Tom accepted them. If you send two configuration changes one after the other with `wait=false`, the second starts only after the first has finished.
+
+- A job that fails and has retries left keeps its place, so later jobs wait until it succeeds or runs out of retries.
+- A job that fails for good does not stop the jobs behind it.
+- Results answered entirely from cache do not wait.
+- A job that waits longer than `max_queue_wait` for its turn fails.
 
 ### Raw/Direct Host Endpoints
 

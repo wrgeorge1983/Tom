@@ -5,8 +5,9 @@ import time
 
 import saq
 import saq.types
-from saq.job import Job
+from saq.job import TERMINAL_STATUSES, Job
 
+from tom_worker.device_line import DeviceLine
 from tom_worker.job_info import format_age, job_age, job_info
 from tom_worker.monitoring import record_job_stats
 from tom_worker.retry_handler import RETRY_STATE_KEY
@@ -45,12 +46,15 @@ def log_job_start(ctx: saq.types.Context) -> None:
 
 
 async def after_job_process(ctx: saq.types.Context):
-    """Record job stats after processing."""
+    """Let the next job use the device, and record job stats."""
     job = ctx["job"]
     worker_id = ctx["worker_id"]
     monitoring_redis = ctx["monitoring_redis"]
 
     info = job_info(job)
+    if info.device_id and job.status in TERMINAL_STATUSES:
+        await DeviceLine(ctx["redis_client"], info.device_id, job.queue).leave(job)
+
     device = info.label
     command = ", ".join(info.commands[:3]) or None
 
