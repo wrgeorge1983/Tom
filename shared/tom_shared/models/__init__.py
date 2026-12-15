@@ -8,5 +8,8 @@ from .models import (
     CacheMetadata,
     StoredCredential,
     InlineSSHCredential,
-    CredentialSource
+    CredentialSource,
+    NetmikoAdapterOptions,
+    ScrapliAdapterOptions,
+    ADAPTER_OPTIONS_MODELS,
 )

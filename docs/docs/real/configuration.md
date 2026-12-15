@@ -157,4 +157,4 @@ See the example config files for all available options.
 
 ## Adapters and Drivers
 
-Tom supports two network automation libraries (adapters): **Netmiko** and **Scrapli**. See the [Adapters and Drivers Reference](drivers.md) for the full list of supported platforms.
+Tom supports two network automation libraries (adapters): **Netmiko** and **Scrapli**. See the [Adapters and Drivers Reference](drivers.md) for the full list of supported platforms, and [Adapter Options](adapter-options.md) for per-device connection settings.

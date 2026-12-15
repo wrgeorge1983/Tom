@@ -167,6 +167,11 @@ class RawCommandRequest(BaseModel):
     )
     command: str = Field(..., description="The command to execute")
     port: int = Field(22, description="SSH port")
+    adapter_options: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Connection options for the adapter, as documented for "
+        "inventory. Unknown options are rejected.",
+    )
     wait: bool = Field(False, description="Wait for job completion")
     timeout: int = Field(10, description="Timeout in seconds")
     # Output mode

@@ -152,6 +152,42 @@ plugin_nautobot_default_driver: cisco_ios
 
 Leave `adapter_field` and `driver_field` empty (or omit them) to use defaults.
 
+## Adapter Options
+
+[Adapter options](adapter-options.md) are read from a JSON custom field or from a mapping in config context. They are off until `adapter_options_field` is set.
+
+From a custom field of type JSON:
+
+```yaml
+plugin_nautobot_adapter_options_source: custom_field
+plugin_nautobot_adapter_options_field: tom_adapter_options
+```
+
+The field's value on a device is a JSON object:
+
+```json
+{"conn_timeout": 30, "read_timeout_override": 60}
+```
+
+From config context, which lets one definition cover every device of a platform or role:
+
+```yaml
+plugin_nautobot_adapter_options_source: config_context
+plugin_nautobot_adapter_options_field: tom.adapter_options
+```
+
+```json
+{
+  "tom": {
+    "adapter_options": {
+      "password_as_secret": true
+    }
+  }
+}
+```
+
+A device with no value gets no adapter options. A value that is not an object is ignored, and the controller logs a warning naming the device.
+
 ## Device Filtering
 
 Filter which devices Tom includes in its inventory:
@@ -248,6 +284,8 @@ curl -X POST "http://localhost:8000/api/device/router1/send_command" \
 | `driver_source` | `custom_field` | `custom_field` or `config_context` |
 | `driver_field` | `""` | Field name or config context path (empty = use default) |
 | `default_driver` | `cisco_ios` | Netmiko/Scrapli driver name |
+| `adapter_options_source` | `custom_field` | `custom_field` or `config_context` |
+| `adapter_options_field` | `""` | Field name or config context path (empty = no adapter options) |
 | `default_port` | `22` | SSH port |
 | `status_filter` | `[]` | Filter by device status |
 | `role_filter` | `[]` | Filter by device role |

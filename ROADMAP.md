@@ -19,28 +19,32 @@ Reliability of the path that touches devices.
   - Device-busy polling multiplies the dequeues, and with them the exposure
   - Check whether a newer SAQ fixes it; otherwise report it upstream and reduce
     the exposure
-- Adapter options end to end
-  - Carry `adapter_options` from inventory through the job models to Netmiko
-    and Scrapli
-  - Cover connection and read timeouts, SSH algorithm settings, and
-    enable/secret handling
-  - Let the Nautobot and NetBox inventory plugins populate `adapter_options`
-    instead of always returning an empty value
 - Cisco ASA sessions that start at an already-privileged prompt
   - These fail with `Unable to enter enable mode`
-  - Fix through adapter options, not a `cisco_asa` special case in the adapter
-- Adapter tests
-  - Integration tests for both adapters against a real SSH endpoint
-    (containerlab or vrnetlab)
-  - Cover connect, multiple commands, config push, authentication failure, and
-    timeout
-  - Retry accounting and the job lifecycle are covered; the adapters are not
+  - `password_as_secret` in adapter options is the intended fix. It is tested
+    against a simulated device only; confirm it against one of the affected
+    ASAs.
+- Adapter options: remaining work
+  - Per-request overrides on the device endpoints. Options come from
+    inventory only, except on the raw endpoints.
+  - Check inventory options when inventory loads, so an invalid entry is
+    reported before a job is requested for that device
+  - Netmiko's limit for a command's output is 10 seconds unless
+    `read_timeout_override` is set, whatever `timeout` the request asks for.
+    Decide whether the request timeout should raise it.
+- Adapter tests: remaining work
+  - Run both adapters against real network operating systems (containerlab or
+    vrnetlab). The current tests use an in-process SSH server that behaves
+    like a device CLI.
+  - Cover the job functions that sit between the queue and the adapters
 - API key authentication error messages
   - Distinguish a missing API key header from a present but rejected key
 - Logging: fix
   - Worker lines identify a device only by host address, and controller lines
     only by inventory name. Carry the inventory name into the job so the two
     can be matched.
+  - The Nautobot and NetBox inventory plugins report failures with `print`,
+    so those lines carry no level, timestamp, or logger name
   - No line states a job's age. Finding jobs that had outlived their purpose
     required decoding creation time from the job id.
 - Logging: volume, to talk through before changing

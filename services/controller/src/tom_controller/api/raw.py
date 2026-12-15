@@ -1,14 +1,20 @@
 from typing import Union
 
 from fastapi import APIRouter
+from pydantic import ValidationError
 from fastapi.responses import PlainTextResponse
 from starlette.requests import Request
 
 from tom_shared.models import NetmikoSendCommandModel, ScrapliSendCommandModel
 from tom_shared.models.models import StoredCredential, InlineSSHCredential
-from tom_controller.api.helpers import enqueue_job
+from tom_controller.api.helpers import describe_validation_error, enqueue_job
 from tom_controller.api.models import JobResponse, RawCommandRequest
-from tom_controller.exceptions import TomAuthException, TomException, TomJobEnqueueError
+from tom_controller.exceptions import (
+    TomAuthException,
+    TomException,
+    TomJobEnqueueError,
+    TomValidationException,
+)
 from tom_controller.parsing import parse_output
 
 router = APIRouter(tags=["raw"])
@@ -79,16 +85,25 @@ async def send_netmiko_command(
 
     queue = request.app.state.queue
 
-    args = NetmikoSendCommandModel(
-        host=body.host,
-        device_type=body.device_type,
-        commands=[body.command],
-        credential=credential,
-        port=body.port,
-        use_cache=body.use_cache,
-        cache_refresh=body.cache_refresh,
-        cache_ttl=body.cache_ttl,
-    )
+    try:
+        args = NetmikoSendCommandModel(
+            host=body.host,
+            device_type=body.device_type,
+            commands=[body.command],
+            credential=credential,
+            port=body.port,
+            use_cache=body.use_cache,
+            cache_refresh=body.cache_refresh,
+            cache_ttl=body.cache_ttl,
+            adapter_options=body.adapter_options,
+        )
+    except ValidationError as e:
+        return _raise_or_plain(
+            f"Invalid request: {describe_validation_error(e)}",
+            400,
+            body.raw_output,
+            TomValidationException,
+        )
 
     try:
         response = await enqueue_job(
@@ -177,16 +192,25 @@ async def send_scrapli_command(
 
     queue = request.app.state.queue
 
-    args = ScrapliSendCommandModel(
-        host=body.host,
-        device_type=body.device_type,
-        commands=[body.command],
-        credential=credential,
-        port=body.port,
-        use_cache=body.use_cache,
-        cache_refresh=body.cache_refresh,
-        cache_ttl=body.cache_ttl,
-    )
+    try:
+        args = ScrapliSendCommandModel(
+            host=body.host,
+            device_type=body.device_type,
+            commands=[body.command],
+            credential=credential,
+            port=body.port,
+            use_cache=body.use_cache,
+            cache_refresh=body.cache_refresh,
+            cache_ttl=body.cache_ttl,
+            adapter_options=body.adapter_options,
+        )
+    except ValidationError as e:
+        return _raise_or_plain(
+            f"Invalid request: {describe_validation_error(e)}",
+            400,
+            body.raw_output,
+            TomValidationException,
+        )
 
     try:
         response = await enqueue_job(

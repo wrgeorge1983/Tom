@@ -1,7 +1,7 @@
 """Nautobot inventory plugin for Tom."""
 
 import os
-from typing import Literal, Optional, cast
+from typing import Any, Literal, Optional, cast
 
 from pydantic_settings import SettingsConfigDict
 
@@ -9,6 +9,7 @@ from tom_controller.Plugins.base import InventoryPlugin, PluginSettings
 from tom_controller.config import Settings
 from tom_controller.exceptions import TomNotFoundException
 from tom_controller.inventory.inventory import DeviceConfig
+from tom_controller.Plugins.inventory.record_fields import read_mapping
 
 
 class NautobotSettings(PluginSettings):
@@ -19,7 +20,7 @@ class NautobotSettings(PluginSettings):
     Env vars use: TOM_PLUGIN_NAUTOBOT_URL, TOM_PLUGIN_NAUTOBOT_TOKEN, etc.
     Code accesses: settings.url, settings.token, etc.
 
-    Each field (credential, adapter, driver) can be sourced from either:
+    Each field (credential, adapter, driver, adapter options) can be sourced from either:
     - custom_field: A custom field on the device
     - config_context: A path in the device's config context JSON
 
@@ -45,6 +46,10 @@ class NautobotSettings(PluginSettings):
     driver_source: Literal["custom_field", "config_context"] = "custom_field"
     driver_field: str = ""  # empty = use default_driver
     default_driver: str = "cisco_ios"
+
+    # Adapter options: a JSON custom field, or a mapping in config context
+    adapter_options_source: Literal["custom_field", "config_context"] = "custom_field"
+    adapter_options_field: str = ""  # empty = no adapter options
 
     # Port (default only for now)
     default_port: int = 22
@@ -158,6 +163,14 @@ class NautobotInventoryPlugin(InventoryPlugin):
             self.settings.default_driver,
         )
 
+    def _get_adapter_options(self, device) -> dict[str, Any]:
+        """Extract adapter options from device."""
+        return read_mapping(
+            device,
+            self.settings.adapter_options_source,
+            self.settings.adapter_options_field,
+        )
+
     def _get_host_ip(self, device) -> str:
         """
         Extract host IP from device.
@@ -185,6 +198,7 @@ class NautobotInventoryPlugin(InventoryPlugin):
             host=self._get_host_ip(device),
             port=self.settings.default_port,
             credential_id=self._get_credential_id(device),
+            adapter_options=self._get_adapter_options(device),
         )
 
     def _build_filter_params(self) -> dict:
@@ -211,6 +225,10 @@ class NautobotInventoryPlugin(InventoryPlugin):
             self.settings.credential_source == "config_context"
             or self.settings.adapter_source == "config_context"
             or self.settings.driver_source == "config_context"
+            or (
+                self.settings.adapter_options_source == "config_context"
+                and bool(self.settings.adapter_options_field)
+            )
         )
 
     def get_device(self, device_id: str) -> DeviceConfig | None:
@@ -303,7 +321,7 @@ class NautobotInventoryPlugin(InventoryPlugin):
                         "host": self._get_host_ip(device),
                         "port": self.settings.default_port,
                         "credential_id": self._get_credential_id(device),
-                        "adapter_options": {},
+                        "adapter_options": self._get_adapter_options(device),
                     }
                 )
 

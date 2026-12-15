@@ -1,6 +1,7 @@
+import asyncio
 import re
 from dataclasses import dataclass, field
-from typing import Optional, Type
+from typing import Any, Optional, Type
 
 from scrapli.driver import AsyncNetworkDriver
 from scrapli.driver.core import (
@@ -10,9 +11,13 @@ from scrapli.driver.core import (
     AsyncIOSXRDriver,
     AsyncJunosDriver,
 )
-from scrapli.exceptions import ScrapliAuthenticationFailed
+from scrapli.exceptions import ScrapliAuthenticationFailed, ScrapliTimeout
 
-from tom_shared.models import ScrapliSendCommandModel, ScrapliSendConfigModel
+from tom_shared.models import (
+    ScrapliAdapterOptions,
+    ScrapliSendCommandModel,
+    ScrapliSendConfigModel,
+)
 from tom_worker.credentials.credentials import SSHCredentials
 from tom_worker.exceptions import TomException, AuthenticationException
 from tom_worker.Plugins.base import CredentialPlugin
@@ -29,15 +34,25 @@ valid_async_drivers = {
 
 class ScrapliAsyncAdapter:
     def __init__(
-        self, host: str, port: int, device_type: str, credential: SSHCredentials
+        self,
+        host: str,
+        port: int,
+        device_type: str,
+        credential: SSHCredentials,
+        options: Optional[ScrapliAdapterOptions] = None,
     ):
         self.host = host
         self.port = port
         self.device_type = device_type
         self.credential = credential
+        self.options = options or ScrapliAdapterOptions()
         self.connection: Optional[AsyncNetworkDriver] = None
 
         self._driver_class = self._resolve_driver(self.device_type)
+
+        connection_args: dict[str, Any] = self.options.connection_args()
+        if self.options.password_as_secret:
+            connection_args["auth_secondary"] = self.credential.password
 
         # connection is created now, but doesn't touch the network until .open() is called
         self.connection = self._driver_class(
@@ -47,6 +62,7 @@ class ScrapliAsyncAdapter:
             auth_password=self.credential.password,
             transport="asyncssh",
             auth_strict_key=False,
+            **connection_args,
         )
 
     @classmethod
@@ -62,7 +78,12 @@ class ScrapliAsyncAdapter:
             try:
                 await self.connection.open()
             except ScrapliAuthenticationFailed as e:
-                # Wrap authentication exceptions so they won't be retried
+                # Scrapli reports a connection timeout as an authentication
+                # failure. A timeout can be retried; rejected credentials cannot.
+                if isinstance(e.__cause__, asyncio.TimeoutError):
+                    raise ScrapliTimeout(
+                        f"Timed out connecting to {self.host}:{self.port}"
+                    ) from e
                 raise AuthenticationException(
                     f"Authentication failed for {self.host}:{self.port} - {str(e)}"
                 ) from e
@@ -100,6 +121,7 @@ class ScrapliAsyncAdapter:
             device_type=model.device_type,
             credential=credential,
             port=model.port,
+            options=model.adapter_options,
         )
 
     async def send_commands(self, commands: list[str]) -> dict[str, str]:

@@ -4,6 +4,7 @@ from typing import List, Optional, Union
 
 import saq
 from fastapi import APIRouter, Depends
+from pydantic import ValidationError
 from fastapi.responses import PlainTextResponse
 from starlette.requests import Request
 
@@ -14,7 +15,7 @@ from tom_shared.models.models import (
     NetmikoSendConfigModel,
     ScrapliSendConfigModel,
 )
-from tom_controller.api.helpers import enqueue_job
+from tom_controller.api.helpers import describe_validation_error, enqueue_job
 from tom_controller.api.inventory import get_inventory_store
 from tom_controller.api.models import (
     JobResponse,
@@ -128,17 +129,26 @@ async def _execute_device_job(
         "cache_refresh": params.cache_refresh,
         "cache_ttl": params.cache_ttl,
         "max_queue_wait": params.max_queue_wait,
+        "adapter_options": params.device_config.adapter_options,
     }
 
-    if adapter == "netmiko":
-        args = NetmikoSendCommandModel(**kwargs)
-        job_function = "send_commands_netmiko"
-    elif adapter == "scrapli":
-        args = ScrapliSendCommandModel(**kwargs)
-        job_function = "send_commands_scrapli"
-    else:
+    try:
+        if adapter == "netmiko":
+            args = NetmikoSendCommandModel(**kwargs)
+            job_function = "send_commands_netmiko"
+        elif adapter == "scrapli":
+            args = ScrapliSendCommandModel(**kwargs)
+            job_function = "send_commands_scrapli"
+        else:
+            return _raise_or_plain(
+                f"Unknown adapter type: {adapter}",
+                500,
+                raw_output,
+            )
+    except ValidationError as e:
         return _raise_or_plain(
-            f"Unknown adapter type: {adapter}",
+            f"Inventory entry for '{device_name}' is invalid: "
+            f"{describe_validation_error(e)}",
             500,
             raw_output,
         )
@@ -173,16 +183,25 @@ async def _execute_config_device_job(
         "credential": params.credential,
         "port": params.device_config.port,
         "max_queue_wait": params.max_queue_wait,
+        "adapter_options": params.device_config.adapter_options,
     }
-    if adapter == "netmiko":
-        args = NetmikoSendConfigModel(**kwargs)
-        job_function = "send_configs_netmiko"
-    elif adapter == "scrapli":
-        args = ScrapliSendConfigModel(**kwargs)
-        job_function = "send_configs_scrapli"
-    else:
+    try:
+        if adapter == "netmiko":
+            args = NetmikoSendConfigModel(**kwargs)
+            job_function = "send_configs_netmiko"
+        elif adapter == "scrapli":
+            args = ScrapliSendConfigModel(**kwargs)
+            job_function = "send_configs_scrapli"
+        else:
+            return _raise_or_plain(
+                f"Unknown adapter type: {adapter}",
+                500,
+                False,
+            )
+    except ValidationError as e:
         return _raise_or_plain(
-            f"Unknown adapter type: {adapter}",
+            f"Inventory entry for '{device_name}' is invalid: "
+            f"{describe_validation_error(e)}",
             500,
             False,
         )
