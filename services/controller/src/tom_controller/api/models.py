@@ -145,7 +145,11 @@ class SendCommandRequest(BaseModel):
         "then falls back to library templates.",
     )
     include_raw: bool = Field(False, description="Include raw output along with parsed")
-    timeout: int = Field(10, description="Timeout in seconds")
+    timeout: int = Field(
+        10,
+        description="Seconds each attempt may spend on the device, including connecting. "
+        "With wait=true, also how long the request waits for a result.",
+    )
     use_cache: bool = Field(False, description="Use cache for command results")
     cache_ttl: Optional[int] = Field(None, description="Cache TTL in seconds")
     cache_refresh: bool = Field(False, description="Force refresh cache")
@@ -178,7 +182,11 @@ class RawCommandRequest(BaseModel):
         "inventory. Unknown options are rejected.",
     )
     wait: bool = Field(False, description="Wait for job completion")
-    timeout: int = Field(10, description="Timeout in seconds")
+    timeout: int = Field(
+        10,
+        description="Seconds each attempt may spend on the device, including connecting. "
+        "With wait=true, also how long the request waits for a result.",
+    )
     # Output mode
     raw_output: bool = Field(
         False,
@@ -268,7 +276,9 @@ class SendCommandsRequest(BaseModel):
     )
     wait: bool = Field(False, description="Wait for job completion")
     timeout: int = Field(
-        10, description="Timeout in seconds for device command execution"
+        10,
+        description="Seconds each attempt may spend on the device, including connecting. "
+        "With wait=true, also how long the request waits for a result.",
     )
     retries: int = Field(
         3,
@@ -324,7 +334,11 @@ class SendConfigsRequest(BaseModel):
     """Request body for sending configuration commands."""
     config_lines: list[str] = Field(..., description="List of configuration commands to apply")
     wait: bool = Field(False, description="Wait for job completion")
-    timeout: int = Field(10, description="Timeout in seconds for device command execution")
+    timeout: int = Field(
+        10,
+        description="Seconds each attempt may spend on the device, including connecting. "
+        "With wait=true, also how long the request waits for a result.",
+    )
     retries: int = Field(3, description="Number of times to retry on transient failures")
     max_queue_wait: int = Field(300, description="Maximum total seconds to wait for device semaphore acquisition across all retry attempts")
     adapter_options: dict[str, Any] = Field(

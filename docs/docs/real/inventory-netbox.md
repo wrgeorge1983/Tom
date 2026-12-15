@@ -166,7 +166,7 @@ plugin_netbox_adapter_options_field: tom_adapter_options
 The field's value on a device is a JSON object:
 
 ```json
-{"conn_timeout": 30, "read_timeout_override": 60}
+{"conn_timeout": 30, "banner_timeout": 30}
 ```
 
 From config context, which lets one definition cover every device of a platform or role:

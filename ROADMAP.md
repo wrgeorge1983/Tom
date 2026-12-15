@@ -16,15 +16,10 @@ Reliability of the path that touches devices.
   - `password_as_secret` in adapter options is the intended fix. It is tested
     against a simulated device only; confirm it against one of the affected
     ASAs.
-- Adapter options: remaining work
-  - Netmiko's limit for a command's output is 10 seconds unless
-    `read_timeout_override` is set, whatever `timeout` the request asks for.
-    Decide whether the request timeout should raise it.
 - Adapter tests: remaining work
   - Run both adapters against real network operating systems (containerlab or
     vrnetlab). The current tests use an in-process SSH server that behaves
     like a device CLI.
-  - Cover the job functions that sit between the queue and the adapters
 - Logging: volume, to talk through before changing
   - A failed connection writes the full traceback more than once: SAQ logs it,
     and Tom logs lines derived from it. One busy deployment wrote about 90,000
