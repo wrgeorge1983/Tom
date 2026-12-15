@@ -3,6 +3,7 @@
 import asyncio
 import re
 import socket
+import time
 
 import asyncssh
 import pytest
@@ -405,3 +406,17 @@ async def test_scrapli_job_model_options_reach_the_adapter(device):
     with pytest.raises(ScrapliTimeout):
         async with adapter:
             await adapter.send_commands(received.commands)
+
+
+@device_options(slow_command_seconds=5.0)
+@BOTH_ADAPTERS
+async def test_a_cut_off_command_does_not_hold_up_the_end_of_the_session(
+    device, make_adapter
+):
+    start = time.monotonic()
+
+    with pytest.raises(TimeoutError):
+        async with make_adapter(device) as adapter, asyncio.timeout(1):
+            await adapter.send_commands(["show slow"], timeout=1.5)
+
+    assert time.monotonic() - start < 3

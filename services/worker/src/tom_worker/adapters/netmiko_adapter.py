@@ -130,6 +130,11 @@ class NetmikoAdapter:
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb) -> bool:
+        client = getattr(self.connection, "remote_conn_pre", None)
+        if exc_type is not None and client is not None:
+            # Netmiko logs out at a prompt, which a device that is still
+            # answering a command does not give.
+            client.close()
         await self.close()
         return False
 

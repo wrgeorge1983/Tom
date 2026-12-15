@@ -104,7 +104,12 @@ class ScrapliAsyncAdapter:
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb) -> bool:
-        await self.close()
+        if exc_type is not None:
+            # Scrapli logs out at a prompt, which a device that is still
+            # answering a command does not give.
+            self.connection.transport.close()
+        else:
+            await self.close()
         return False
 
     @classmethod
