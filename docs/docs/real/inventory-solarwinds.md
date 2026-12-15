@@ -116,6 +116,24 @@ plugin_solarwinds_device_mappings:
       credential_id: default
 ```
 
+### Adapter Options
+
+A mapping's `action` can set [adapter options](adapter-options.md) for every device it matches:
+
+```yaml
+plugin_solarwinds_device_mappings:
+  - match:
+      vendor: "dell"
+    action:
+      adapter: netmiko
+      adapter_driver: dell_force10
+      credential_id: default
+      adapter_options:
+        conn_timeout: 30
+```
+
+The options are checked against the mapping's adapter when the controller starts.
+
 ### Match Criteria
 
 | Field | SolarWinds Property | Description |

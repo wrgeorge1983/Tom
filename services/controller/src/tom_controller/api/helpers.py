@@ -2,7 +2,7 @@ import asyncio
 import logging
 
 import saq
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from saq.job import Job, TERMINAL_STATUSES
 from saq import Status
 
@@ -74,6 +74,14 @@ async def _wait_for_job(job: Job, timeout: float) -> None:
                 await task
             except (asyncio.CancelledError, TimeoutError):
                 pass
+
+
+def describe_validation_error(error: ValidationError) -> str:
+    """One line naming each invalid field and what is wrong with it."""
+    return "; ".join(
+        f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+        for item in error.errors()
+    )
 
 
 async def enqueue_job(

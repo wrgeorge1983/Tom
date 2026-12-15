@@ -66,7 +66,7 @@ arista-spine:
 | Field | Default | Description |
 |-------|---------|-------------|
 | `port` | 22 | SSH port |
-| `adapter_options` | `{}` | Additional options passed to the adapter |
+| `adapter_options` | `{}` | Connection options for the adapter. See [Adapter Options](adapter-options.md). |
 
 ## Common Platform Drivers
 
@@ -97,7 +97,7 @@ See the [Netmiko](https://github.com/ktbyers/netmiko) and [Scrapli](https://carl
 
 ## Adapter Options
 
-Pass adapter-specific options via `adapter_options`. These are passed directly to the underlying library (Netmiko or Scrapli), so any option supported by the library can be used here.
+Set connection options for a device with `adapter_options`:
 
 ```yaml
 slow-device:
@@ -106,11 +106,11 @@ slow-device:
   adapter_driver: "cisco_ios"
   credential_id: "default"
   adapter_options:
-    timeout: 60
-    global_delay_factor: 2
+    conn_timeout: 30
+    read_timeout_override: 60
 ```
 
-See the [Netmiko](https://github.com/ktbyers/netmiko) and [Scrapli](https://carlmontanari.github.io/scrapli/) documentation for available options.
+See [Adapter Options](adapter-options.md) for the options each adapter accepts. Options outside that list are rejected.
 
 ## Filterable Fields
 

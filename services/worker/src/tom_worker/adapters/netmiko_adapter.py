@@ -6,7 +6,11 @@ from typing import Optional, Any
 from netmiko import ConnectHandler, BaseConnection
 from netmiko.exceptions import NetmikoAuthenticationException
 
-from tom_shared.models import NetmikoSendCommandModel, NetmikoSendConfigModel
+from tom_shared.models import (
+    NetmikoAdapterOptions,
+    NetmikoSendCommandModel,
+    NetmikoSendConfigModel,
+)
 from tom_worker.credentials.credentials import SSHCredentials
 from tom_worker.exceptions import TomException, AuthenticationException
 from tom_worker.Plugins.base import CredentialPlugin
@@ -14,17 +18,27 @@ from tom_worker.Plugins.base import CredentialPlugin
 
 class NetmikoAdapter:
     def __init__(
-        self, host: str, port: int, device_type: str, credential: SSHCredentials
+        self,
+        host: str,
+        port: int,
+        device_type: str,
+        credential: SSHCredentials,
+        options: Optional[NetmikoAdapterOptions] = None,
     ):
         self.host = host
         self.port = port
         self.device_type = device_type
         self.credential = credential
+        self.options = options or NetmikoAdapterOptions()
         self.connection: Optional[BaseConnection] = None
 
     def _connect(self):
         if self.credential is None:
             raise TomException("SSH Credentials missing!")
+
+        connection_args: dict[str, Any] = self.options.connection_args()
+        if self.options.password_as_secret:
+            connection_args["secret"] = self.credential.password
 
         try:
             self.connection = ConnectHandler(
@@ -33,6 +47,7 @@ class NetmikoAdapter:
                 password=self.credential.password,
                 device_type=self.device_type,
                 port=self.port,
+                **connection_args,
             )
         except NetmikoAuthenticationException as e:
             # Wrap authentication exceptions so they won't be retried
@@ -79,6 +94,7 @@ class NetmikoAdapter:
             device_type=model.device_type,
             credential=credential,
             port=model.port,
+            options=model.adapter_options,
         )
 
     def _send_commands(self, commands: list[str]) -> dict[str, str]:

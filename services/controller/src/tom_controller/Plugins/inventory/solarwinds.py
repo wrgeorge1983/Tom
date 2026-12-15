@@ -3,9 +3,9 @@ import os
 import re
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Dict, Optional
+from typing import Any, List, Dict, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from pydantic_settings import SettingsConfigDict
 from urllib3 import disable_warnings
 
@@ -15,6 +15,7 @@ from tom_controller.Plugins.base import InventoryPlugin, PluginSettings
 from tom_controller.config import Settings
 from tom_controller.exceptions import TomNotFoundException
 from tom_controller.inventory.inventory import DeviceConfig, InventoryFilter
+from tom_shared.models import ADAPTER_OPTIONS_MODELS
 
 disable_warnings()
 log = logging.getLogger(__name__)
@@ -205,6 +206,14 @@ class SolarWindsDeviceAction(BaseModel):
     adapter_driver: str
     credential_id: Optional[str] = None
     port: int = 22
+    adapter_options: dict[str, Any] = {}
+
+    @model_validator(mode="after")
+    def check_adapter_options(self) -> "SolarWindsDeviceAction":
+        options_model = ADAPTER_OPTIONS_MODELS.get(self.adapter)
+        if options_model is not None:
+            options_model.model_validate(self.adapter_options)
+        return self
 
 
 class SolarWindsMapping(BaseModel):
@@ -304,6 +313,7 @@ class SolarWindsInventoryPlugin(InventoryPlugin):
                     host=node["IPAddress"],
                     port=mapping.action.port,
                     credential_id=credential_id,
+                    adapter_options=mapping.action.adapter_options,
                 )
 
         # If no mapping matched, this shouldn't happen with the default ".*" rule

@@ -1,0 +1,267 @@
+"""The adapters against an SSH server that behaves like a device CLI."""
+
+import asyncio
+
+import asyncssh
+import pytest
+from netmiko.exceptions import NetmikoTimeoutException, ReadTimeout
+from scrapli.exceptions import ScrapliTimeout
+
+from tom_shared.models import (
+    InlineSSHCredential,
+    NetmikoAdapterOptions,
+    NetmikoSendCommandModel,
+    ScrapliAdapterOptions,
+    ScrapliSendCommandModel,
+)
+from tom_worker.adapters import NetmikoAdapter, ScrapliAsyncAdapter
+from tom_worker.credentials.credentials import SSHCredentials
+from tom_worker.exceptions import AuthenticationException
+
+from fake_device import FakeDevice
+
+# Offered by asyncssh only when asked for, as on devices with old SSH stacks.
+LEGACY_KEX = "diffie-hellman-group1-sha1"
+
+
+@pytest.fixture
+async def device(request):
+    fake = FakeDevice(**getattr(request, "param", {}))
+    await fake.start()
+    yield fake
+    await fake.stop()
+
+
+@pytest.fixture
+async def silent_port():
+    """A port that accepts TCP connections and never sends an SSH banner."""
+    connections = []
+
+    async def hold(reader, writer):
+        connections.append(writer)
+
+    server = await asyncio.start_server(hold, "127.0.0.1", 0)
+    yield server.sockets[0].getsockname()[1]
+    for writer in connections:
+        writer.close()
+    server.close()
+    await server.wait_closed()
+
+
+def device_options(**options):
+    return pytest.mark.parametrize("device", [options], indirect=True, ids=[""])
+
+
+def credentials(device: FakeDevice, password: str | None = None) -> SSHCredentials:
+    return SSHCredentials("test", device.username, password or device.password)
+
+
+def netmiko(
+    device: FakeDevice,
+    password: str | None = None,
+    device_type: str = "cisco_ios",
+    **options,
+) -> NetmikoAdapter:
+    return NetmikoAdapter(
+        host="127.0.0.1",
+        port=device.port,
+        device_type=device_type,
+        credential=credentials(device, password),
+        options=NetmikoAdapterOptions(**options),
+    )
+
+
+def scrapli(device: FakeDevice, password: str | None = None, **options) -> ScrapliAsyncAdapter:
+    return ScrapliAsyncAdapter(
+        host="127.0.0.1",
+        port=device.port,
+        device_type="cisco_iosxe",
+        credential=credentials(device, password),
+        options=ScrapliAdapterOptions(**options),
+    )
+
+
+BOTH_ADAPTERS = pytest.mark.parametrize(
+    "make_adapter", [netmiko, scrapli], ids=["netmiko", "scrapli"]
+)
+
+
+@BOTH_ADAPTERS
+async def test_runs_commands_in_order(device, make_adapter):
+    async with make_adapter(device) as adapter:
+        results = await adapter.send_commands(["show version", "show clock"])
+
+    assert list(results) == ["show version", "show clock"]
+    assert results["show version"] == "Fake IOS Software, Version 15.2(4)E10"
+    assert results["show clock"] == "12:00:00.000 UTC Mon Dec 14 2026"
+
+
+@BOTH_ADAPTERS
+async def test_repeated_command_gets_its_own_result_key(device, make_adapter):
+    async with make_adapter(device) as adapter:
+        results = await adapter.send_commands(["show clock", "show clock", "show clock"])
+
+    assert list(results) == ["show clock", "show clock_1", "show clock_2"]
+
+
+@BOTH_ADAPTERS
+async def test_pushes_config_lines(device, make_adapter):
+    lines = ["interface Loopback0", "description managed by tom"]
+
+    async with make_adapter(device) as adapter:
+        await adapter.send_configs(lines)
+
+    assert device.config_lines == lines
+
+
+@BOTH_ADAPTERS
+async def test_wrong_password_is_an_authentication_failure(device, make_adapter):
+    with pytest.raises(AuthenticationException):
+        async with make_adapter(device, password="wrong"):
+            pass
+
+
+@device_options(slow_command_seconds=2.0)
+async def test_netmiko_read_timeout_override_limits_each_command(device):
+    async with netmiko(device) as adapter:
+        results = await adapter.send_commands(["show slow"])
+    assert results["show slow"] == "slow output"
+
+    with pytest.raises(ReadTimeout):
+        async with netmiko(device, read_timeout_override=0.5) as adapter:
+            await adapter.send_commands(["show slow"])
+
+
+@device_options(slow_command_seconds=2.0)
+async def test_scrapli_timeout_ops_limits_each_command(device):
+    async with scrapli(device) as adapter:
+        results = await adapter.send_commands(["show slow"])
+    assert results["show slow"] == "slow output"
+
+    with pytest.raises(ScrapliTimeout):
+        async with scrapli(device, timeout_ops=0.5) as adapter:
+            await adapter.send_commands(["show slow"])
+
+
+async def test_netmiko_banner_timeout_limits_the_wait_for_a_silent_host(silent_port):
+    adapter = NetmikoAdapter(
+        host="127.0.0.1",
+        port=silent_port,
+        device_type="cisco_ios",
+        credential=SSHCredentials("test", "admin", "password"),
+        options=NetmikoAdapterOptions(banner_timeout=0.5),
+    )
+
+    with pytest.raises(NetmikoTimeoutException):
+        async with asyncio.timeout(5):
+            await adapter.connect()
+
+
+async def test_scrapli_timeout_socket_limits_the_wait_for_a_silent_host(silent_port):
+    adapter = ScrapliAsyncAdapter(
+        host="127.0.0.1",
+        port=silent_port,
+        device_type="cisco_iosxe",
+        credential=SSHCredentials("test", "admin", "password"),
+        options=ScrapliAdapterOptions(timeout_socket=0.5),
+    )
+
+    with pytest.raises(ScrapliTimeout, match="Timed out connecting"):
+        async with asyncio.timeout(5):
+            await adapter.connect()
+
+
+@device_options(kex_algs=[LEGACY_KEX])
+async def test_scrapli_kex_algs_reaches_a_device_with_legacy_key_exchange(device):
+    with pytest.raises(asyncssh.KeyExchangeFailed):
+        async with scrapli(device):
+            pass
+
+    async with scrapli(device, kex_algs=[LEGACY_KEX]) as adapter:
+        results = await adapter.send_commands(["show clock"])
+    assert results["show clock"] == "12:00:00.000 UTC Mon Dec 14 2026"
+
+
+@device_options(kex_algs=["diffie-hellman-group14-sha256"])
+async def test_netmiko_disabled_algorithms_are_not_offered(device):
+    async with netmiko(device) as adapter:
+        await adapter.send_commands(["show clock"])
+
+    with pytest.raises(NetmikoTimeoutException, match="no acceptable kex algorithm"):
+        async with netmiko(
+            device, disabled_algorithms={"kex": ["diffie-hellman-group14-sha256"]}
+        ):
+            pass
+
+
+@device_options(requires_enable=True)
+async def test_scrapli_password_as_secret_enters_privileged_mode(device):
+    async with scrapli(device, password_as_secret=True) as adapter:
+        await adapter.send_commands(["show clock"])
+
+    assert device.privileged_sessions == 1
+
+
+@device_options(requires_enable=True)
+async def test_netmiko_asa_password_as_secret_enters_privileged_mode(device):
+    async with netmiko(device, device_type="cisco_asa", password_as_secret=True) as adapter:
+        await adapter.send_commands(["show clock"])
+
+    assert device.privileged_sessions == 1
+
+
+async def test_netmiko_asa_at_a_privileged_prompt(device):
+    """Netmiko's ASA driver runs 'login' unless it has an enable secret.
+
+    With a secret it checks the prompt first, and sends neither 'login' nor
+    'enable' when the session is already privileged.
+    """
+    async with netmiko(device, device_type="cisco_asa"):
+        pass
+    assert "login" in device.commands
+
+    device.commands.clear()
+    async with netmiko(device, device_type="cisco_asa", password_as_secret=True) as adapter:
+        results = await adapter.send_commands(["show clock"])
+
+    assert results["show clock"] == "12:00:00.000 UTC Mon Dec 14 2026"
+    assert "login" not in device.commands
+    assert "enable" not in device.commands
+
+
+@device_options(slow_command_seconds=2.0)
+async def test_netmiko_job_model_options_reach_the_adapter(device):
+    job = NetmikoSendCommandModel(
+        host="127.0.0.1",
+        port=device.port,
+        device_type="cisco_ios",
+        commands=["show slow"],
+        credential=InlineSSHCredential(username=device.username, password=device.password),
+        adapter_options={"read_timeout_override": 0.5},
+    )
+    received = NetmikoSendCommandModel.model_validate_json(job.model_dump_json())
+
+    adapter = await NetmikoAdapter.from_model(received, credential_store=None)
+
+    with pytest.raises(ReadTimeout):
+        async with adapter:
+            await adapter.send_commands(received.commands)
+
+
+@device_options(slow_command_seconds=2.0)
+async def test_scrapli_job_model_options_reach_the_adapter(device):
+    job = ScrapliSendCommandModel(
+        host="127.0.0.1",
+        port=device.port,
+        device_type="cisco_iosxe",
+        commands=["show slow"],
+        credential=InlineSSHCredential(username=device.username, password=device.password),
+        adapter_options={"timeout_ops": 0.5},
+    )
+    received = ScrapliSendCommandModel.model_validate_json(job.model_dump_json())
+
+    adapter = await ScrapliAsyncAdapter.from_model(received, credential_store=None)
+
+    with pytest.raises(ScrapliTimeout):
+        async with adapter:
+            await adapter.send_commands(received.commands)
