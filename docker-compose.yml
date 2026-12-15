@@ -126,3 +126,8 @@ volumes:
   grafana-data:
     driver: local
 
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.8.0/24

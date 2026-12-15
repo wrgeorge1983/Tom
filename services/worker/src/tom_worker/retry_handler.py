@@ -1,169 +1,163 @@
-"""Retry handling utilities for different exception types."""
+"""Retry accounting for device jobs.
+
+SAQ counts every dequeue as an attempt. Tom re-queues a job each time it finds
+its device busy, so SAQ's counter mixes two different things: polls of a busy
+device, and executions against the device. Only executions may consume the
+caller's retry budget or drive backoff.
+
+This module keeps that accounting in ``job.meta``, which SAQ persists with the
+job across retries, and derives SAQ's own retry fields from it before each
+outcome. The caller's budget is captured once and never rewritten.
+"""
 
 import logging
 import time
-from typing import Any, Dict
+from typing import Any
+
+from saq.job import Job
+from saq.utils import exponential_backoff
 
 from tom_worker.exceptions import GatingException, PermanentException
 
 logger = logging.getLogger(__name__)
 
+RETRY_STATE_KEY = "retry_state"
+
 
 class RetryHandler:
-    """Manages retry behavior for different exception types."""
+    # Seconds between polls of a busy device.
+    GATING_RETRY_INTERVAL = 2.0
 
-    # Default retry interval for gating (in seconds)
-    GATING_RETRY_INTERVAL = 2.0  # Check every 2s for busy devices
+    # Upper bound on the delay between executions.
+    MAX_RETRY_DELAY = 30.0
 
     @staticmethod
-    def handle_device_busy(
-        ctx: Dict[str, Any],
-        device_id: str,
-        semaphore_acquired: bool,
-        max_queue_wait: int,
-    ) -> None:
-        """Handle device busy scenario with time-based retry budget.
+    def state(job: Job) -> dict[str, Any]:
+        """Return the job's retry accounting, creating it on first sight."""
+        state = job.meta.get(RETRY_STATE_KEY)
+        if state is not None:
+            return state
 
-        Tracks cumulative time spent waiting for semaphore acquisition across
-        all retry attempts. Fails permanently when max_queue_wait is exceeded.
+        if job.attempts > 1:
+            # The job was first processed by a worker that did not keep this
+            # accounting, so job.retries may no longer be the caller's value.
+            # Allow one execution and no retries.
+            budget = 1
+        else:
+            budget = max(job.retries, 1)
 
-        State that must survive across SAQ retries (ctx is ephemeral, rebuilt
-        fresh on each dequeue) is stored in job.meta, which is persisted to
-        Redis with the job.
+        state = {
+            "budget": budget,
+            "base_delay": job.retry_delay,
+            "executions": 0,
+            "gating_start": None,
+            "gating_polls": 0,
+        }
+        job.meta[RETRY_STATE_KEY] = state
+        return state
 
-        Args:
-            ctx: SAQ job context
-            device_id: Device identifier
-            semaphore_acquired: Whether the semaphore was acquired
-            max_queue_wait: Maximum total seconds to wait for semaphore across all attempts
+    @staticmethod
+    def max_lifetime(job: Job, max_queue_wait: int) -> float | None:
+        """Longest a job can exist if every limit is honored, in seconds.
 
-        Raises:
-            GatingException: If device semaphore not acquired but time budget remains
-            PermanentException: If time budget exceeded
+        Each execution may be preceded by a full wait for the device and
+        followed by a full retry delay. Returns None when the job has no
+        per-attempt timeout, because its executions are then unbounded by the
+        caller's choice.
         """
-        if semaphore_acquired:
+        if not job.timeout:
+            return None
+        budget = RetryHandler.state(job)["budget"]
+        return budget * (max_queue_wait + job.timeout + RetryHandler.MAX_RETRY_DELAY)
+
+    @staticmethod
+    def check_lifetime(job: Job, max_queue_wait: int) -> None:
+        """Fail the job permanently if it has outlived its maximum lifetime.
+
+        The retry accounting should make this unreachable. It exists so that an
+        accounting error cannot keep a job alive indefinitely.
+        """
+        limit = RetryHandler.max_lifetime(job, max_queue_wait)
+        if limit is None or not job.queued:
             return
 
-        job = ctx["job"]
-        job_id = job.id
+        age = time.time() - job.queued / 1000
+        if age <= limit:
+            return
 
-        GATING_START_KEY = "gating_start_time"
-        GATING_COUNT_KEY = "gating_attempt_count"
-        ORIGINAL_SETTINGS_KEY = "original_retry_settings"
+        job.retries = job.attempts
+        raise PermanentException(
+            f"Job exceeded its maximum lifetime: {age:.0f}s old, limit {limit:.0f}s "
+            f"({job.attempts} dequeues)"
+        )
 
-        # Initialize cumulative wait tracking on first gating attempt.
-        # job.meta persists across retries; ctx does not.
-        if GATING_START_KEY not in job.meta:
-            job.meta[GATING_START_KEY] = time.time()
-            job.meta[GATING_COUNT_KEY] = 0
+    @staticmethod
+    def handle_device_busy(job: Job, device_id: str, max_queue_wait: int) -> None:
+        """Account for a poll that found the device busy.
 
-            # Store original retry settings to restore after semaphore acquisition
-            job.meta[ORIGINAL_SETTINGS_KEY] = {
-                "retries": job.retries,
-                "retry_delay": job.retry_delay,
-                "retry_backoff": job.retry_backoff,
-            }
+        Returns after configuring the job to be polled again. Raises
+        GatingException, which is permanent, once the job has waited
+        max_queue_wait seconds for this execution.
+        """
+        state = RetryHandler.state(job)
+        now = time.time()
 
-            # Configure job for fixed-interval gating retries.
-            # We bail based on elapsed time, not attempt count.
-            job.retries = 999999  # Effectively unlimited
-            job.retry_delay = RetryHandler.GATING_RETRY_INTERVAL
-            job.retry_backoff = False
-
+        if state["gating_start"] is None:
+            state["gating_start"] = now
+            state["gating_polls"] = 0
             logger.info(
-                f"Job {job_id}: Device {device_id} semaphore not available. "
-                f"Will retry for up to {max_queue_wait}s"
+                f"Job {job.id}: Device {device_id} busy, polling every "
+                f"{RetryHandler.GATING_RETRY_INTERVAL}s for up to {max_queue_wait}s"
             )
 
-        # Calculate elapsed time since first gating attempt
-        elapsed_time = time.time() - job.meta[GATING_START_KEY]
-        job.meta[GATING_COUNT_KEY] += 1
-        gating_count = job.meta[GATING_COUNT_KEY]
+        state["gating_polls"] += 1
+        polls = state["gating_polls"]
+        elapsed = now - state["gating_start"]
 
-        # Check if we've exceeded our time budget
-        if elapsed_time >= max_queue_wait:
-            logger.error(
-                f"Job {job_id}: Device {device_id} semaphore acquisition timeout after "
-                f"{gating_count} attempts over {elapsed_time:.1f}s "
+        if elapsed >= max_queue_wait:
+            job.retries = job.attempts
+            raise GatingException(
+                f"Device {device_id} stayed busy for {elapsed:.1f}s over {polls} polls "
                 f"(max_queue_wait={max_queue_wait}s)"
             )
-            # Prevent SAQ from retrying — gating set retries=999999, so
-            # without this SAQ would requeue the job indefinitely.
-            job.retries = job.attempts
 
-            job.meta.pop(GATING_START_KEY, None)
-            job.meta.pop(GATING_COUNT_KEY, None)
-            job.meta.pop(ORIGINAL_SETTINGS_KEY, None)
+        job.retries = job.attempts + 1
+        job.retry_delay = RetryHandler.GATING_RETRY_INTERVAL
+        job.retry_backoff = False
 
-            raise PermanentException(
-                f"Unable to acquire semaphore for {device_id} after "
-                f"{elapsed_time:.1f}s (max_queue_wait={max_queue_wait}s)"
-            )
-
-        # Log progress periodically
-        if gating_count == 1:
+        if polls % 10 == 0:
             logger.info(
-                f"Job {job_id}: Device {device_id} semaphore not available, "
-                f"will retry every {RetryHandler.GATING_RETRY_INTERVAL}s"
+                f"Job {job.id}: Device {device_id} still busy after {polls} polls "
+                f"({elapsed:.1f}s elapsed, {max_queue_wait - elapsed:.1f}s remaining)"
             )
-        elif gating_count % 10 == 0:
-            remaining_time = max_queue_wait - elapsed_time
-            logger.info(
-                f"Job {job_id}: Device {device_id} still waiting for semaphore after "
-                f"{gating_count} attempts ({elapsed_time:.1f}s elapsed, "
-                f"{remaining_time:.1f}s remaining)"
-            )
-        else:
-            logger.debug(
-                f"Job {job_id}: Device {device_id} semaphore busy, "
-                f"attempt {gating_count} ({elapsed_time:.1f}s elapsed)"
-            )
-
-        raise GatingException(f"Semaphore not available for {device_id}")
 
     @staticmethod
-    def restore_original_settings(ctx: Dict[str, Any]) -> None:
-        """Restore original retry settings after acquiring semaphore.
+    def begin_execution(job: Job, device_id: str) -> None:
+        """Account for an execution, once the device lease is held.
 
-        This ensures that transient failures (network errors, etc.) after
-        semaphore acquisition use the user's configured retry settings,
-        not the gating retry settings.
-
-        Args:
-            ctx: SAQ job context
+        Sets SAQ's retry fields so that a failure of this execution is retried
+        only while the caller's budget allows, after a delay based on the
+        number of executions rather than the number of dequeues.
         """
-        job = ctx["job"]
-        job_id = job.id
+        state = RetryHandler.state(job)
 
-        GATING_START_KEY = "gating_start_time"
-        GATING_COUNT_KEY = "gating_attempt_count"
-        ORIGINAL_SETTINGS_KEY = "original_retry_settings"
-
-        if ORIGINAL_SETTINGS_KEY not in job.meta:
-            return
-
-        original = job.meta[ORIGINAL_SETTINGS_KEY]
-
-        # Gating attempts consumed job.attempts but shouldn't count against
-        # the user's retry budget.  Give the job its original number of
-        # retries from this point forward.
-        job.retries = job.attempts + original["retries"]
-        job.retry_delay = original["retry_delay"]
-        job.retry_backoff = original["retry_backoff"]
-
-        # Log gating statistics
-        if GATING_START_KEY in job.meta:
-            total_gating_time = time.time() - job.meta[GATING_START_KEY]
-            attempt_count = job.meta.get(GATING_COUNT_KEY, 0)
+        if state["gating_start"] is not None:
+            waited = time.time() - state["gating_start"]
             logger.info(
-                f"Job {job_id}: Semaphore acquired after {attempt_count} attempts "
-                f"({total_gating_time:.1f}s). Restored retry settings: "
-                f"retries={job.retries}, delay={job.retry_delay}s, backoff={job.retry_backoff}"
+                f"Job {job.id}: Device {device_id} lease acquired after "
+                f"{state['gating_polls']} polls ({waited:.1f}s)"
             )
+            state["gating_start"] = None
+            state["gating_polls"] = 0
 
-        # Clean up gating state from job.meta
-        job.meta.pop(GATING_START_KEY, None)
-        job.meta.pop(GATING_COUNT_KEY, None)
-        job.meta.pop(ORIGINAL_SETTINGS_KEY, None)
+        state["executions"] += 1
+        remaining = state["budget"] - state["executions"]
 
-        logger.debug(f"Restored original retry settings for job {job_id}")
+        job.retries = job.attempts + remaining
+        job.retry_backoff = False
+        job.retry_delay = exponential_backoff(
+            attempts=state["executions"],
+            base_delay=state["base_delay"],
+            max_delay=RetryHandler.MAX_RETRY_DELAY,
+            jitter=True,
+        )
