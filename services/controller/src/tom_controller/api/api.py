@@ -83,19 +83,8 @@ async def job(
             f"Job {job_id} status check: COMPLETE after {job_response.attempts} attempt(s)"
         )
     elif job_response.status == "FAILED":
-        # Extract error summary
-        error_summary = None
-        if job_response.error:
-            if "AuthenticationException" in job_response.error:
-                error_summary = "Authentication failed"
-            elif "GatingException" in job_response.error:
-                error_summary = "Device busy"
-            else:
-                error_lines = job_response.error.strip().split("\n")
-                if error_lines:
-                    error_summary = error_lines[-1][:200]
         logger.error(
-            f"Job {job_id} status check: FAILED after {job_response.attempts} attempt(s) - {error_summary or 'Unknown error'}"
+            f"Job {job_id} status check: FAILED after {job_response.attempts} attempt(s) - {job_response.error_summary or 'Unknown error'}"
         )
     else:
         logger.info(f"Job {job_id} status check: {job_response.status}")

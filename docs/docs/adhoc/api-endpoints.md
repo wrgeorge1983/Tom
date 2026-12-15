@@ -97,6 +97,7 @@ Send a single command to a device from inventory.
 | `parser` | string | "textfsm" | Parser to use ("textfsm" or "ttp") |
 | `template` | string | null | Explicit template name for parsing |
 | `include_raw` | bool | false | Include raw output with parsed result |
+| `retries` | int | 3 | Attempts in all, when a failure may be transient. 1 tries once |
 | `adapter_options` | object | {} | [Adapter options](../real/adapter-options.md) for this request, on top of the device's own |
 | `username` | string | null | Override username (requires password) |
 | `password` | string | null | Override password (requires username) |
@@ -104,6 +105,20 @@ Send a single command to a device from inventory.
 **Returns:**
 - Default: `JobResponse` object
 - With `raw_output=true`: Plain text device output
+
+#### Which Device
+
+`{device_name}` is the device's name in inventory, in any case, or its address there.
+
+These fields on `send_command`, `send_commands` and `send_configs` replace what inventory says, for one request:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `adapter` | string | "netmiko" or "scrapli" |
+| `adapter_driver` | string | The adapter's driver, e.g. "cisco_ios" |
+| `credential_id` | string | Credential to log in with |
+
+A request with `adapter_driver` and either `credential_id` or `username` and `password` can also name a host that is not in inventory. Tom connects to it on port 22, with Netmiko unless `adapter` says otherwise. Any other request for an unknown device is a 404.
 
 #### Multiple Commands
 
@@ -176,11 +191,19 @@ Raw output for multiple commands is formatted as:
 | `use_cache` | bool | true | Use cache for results |
 | `cache_refresh` | bool | false | Force cache refresh |
 | `cache_ttl` | int | null | Cache TTL in seconds |
-| `retries` | int | 3 | Number of retries on transient failures |
+| `retries` | int | 3 | Attempts in all, when a failure may be transient. 1 tries once |
 | `max_queue_wait` | int | 300 | Max seconds to wait for the job's turn on the device, for each execution. See [Order of jobs](#order-of-jobs) |
 | `adapter_options` | object | {} | [Adapter options](../real/adapter-options.md) for this request, on top of the device's own |
 | `username` | string | null | Override credentials |
 | `password` | string | null | Override credentials |
+
+The commands run in one session, in order. A command can change the prompt for the ones after it, such as `configure`. With Netmiko, a command that ends by asking for confirmation is finished at the question, and the next command is sent as the answer:
+
+```json
+{"commands": ["clear counters", "y"]}
+```
+
+A command listed more than once has its later outputs under `<command>_1`, `<command>_2` and so on.
 
 **CommandSpec Fields (for advanced mode):**
 | Field | Type | Description |
@@ -230,7 +253,7 @@ This endpoint is fundamentally different from `send_command`/`send_commands`:
 | `config_lines` | array | required | List of configuration commands to apply |
 | `wait` | bool | false | Wait for job completion |
 | `timeout` | int | 10 | Seconds each attempt may spend on the device, including connecting. With `wait=true`, also how long the request waits for a result. See [Timeouts](#timeouts) |
-| `retries` | int | 3 | Number of retries on transient failures |
+| `retries` | int | 3 | Attempts in all, when a failure may be transient. 1 tries once |
 | `max_queue_wait` | int | 300 | Max seconds to wait for the job's turn on the device, for each execution. See [Order of jobs](#order-of-jobs) |
 | `adapter_options` | object | {} | [Adapter options](../real/adapter-options.md) for this request, on top of the device's own |
 | `username` | string | null | Override credentials |
@@ -777,12 +800,10 @@ All errors return JSON with consistent structure:
 
 ### Wait Timeout Behavior
 
-When `wait=true`, a 200 response may contain a `JobResponse` with a non-complete status (e.g. `ACTIVE`, `QUEUED`) if the wait timed out before the worker finished. This means:
+With `wait=true`, the wait can end before the worker finishes. The job was accepted, and may still complete. `GET /api/job/{job_id}` has its result then.
 
-- The job **was accepted** and is still running (or queued). It may complete successfully after the timeout.
-- The response is not an error -- the HTTP status is still 200.
-- Callers should check the `status` field rather than assuming a 200 means the job completed.
-- The `job_id` in the response can be used to poll `GET /api/job/{job_id}` for the final result.
+- The JSON response is a 200 with a `status` that is not `COMPLETE`, such as `ACTIVE` or `QUEUED`. Check `status` rather than taking a 200 to mean there is output.
+- With `raw_output=true` the response is a 504 that names the job.
 
 ## Data Types
 
@@ -797,7 +818,8 @@ When `wait=true`, a 200 response may contain a `JobResponse` with a non-complete
     "meta": {"cache": {...}}
   },
   "attempts": 1,
-  "error": "error message (when failed)"
+  "error": "traceback (when failed)",
+  "error_summary": "one-line reason (when failed)"
 }
 ```
 

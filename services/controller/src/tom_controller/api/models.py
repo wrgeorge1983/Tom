@@ -1,9 +1,42 @@
 from typing import Literal, Optional, Dict, Any, List, Union
 import json
+import re
 
 import saq
 from pydantic import BaseModel, Field
+from tom_shared.command_results import result_keys
 from tom_shared.models import CommandExecutionResult
+
+
+def summarize_error(error: Optional[str]) -> Optional[str]:
+    """Why a job failed, in one line, from the traceback the worker left.
+
+    A library's message can run to many lines, with the cause near the top, so
+    the last line of the traceback is often advice rather than the reason.
+    """
+    if not error or not error.strip():
+        return None
+
+    # The exception follows the last traceback's indented stack frames.
+    lines = error.split("Traceback (most recent call last):")[-1].splitlines()
+    while lines and (not lines[0].strip() or lines[0].startswith(" ")):
+        lines.pop(0)
+    message = [line.strip() for line in lines if line.strip()]
+    if not message:
+        return error.strip().splitlines()[-1][:300]
+
+    name, separator, reason = message[0].partition(":")
+    if not re.fullmatch(r"[\w.]+", name):
+        return message[0][:300]
+    if name.split(".")[-1] in ("TimeoutError", "CancelledError") and not reason:
+        return "Not finished within the request's timeout"
+
+    reason = reason.strip()
+    for line in message[1:]:
+        if reason and not reason.endswith(":"):
+            break
+        reason = f"{reason} {line}".strip()
+    return (reason or name.split(".")[-1])[:300]
 
 
 class JobResponse(BaseModel):
@@ -35,6 +68,9 @@ class JobResponse(BaseModel):
     metadata: Optional[Dict[str, Any]] = None  # Store job args for parsing
     attempts: int = 0
     error: Optional[str] = None
+    error_summary: Optional[str] = Field(
+        None, description="Why the job failed, in one line"
+    )
 
     @classmethod
     def from_job(cls, job) -> "JobResponse":
@@ -52,6 +88,7 @@ class JobResponse(BaseModel):
                 # job.kwargs contains our args as JSON string
                 if "json" in job.kwargs:
                     metadata = json.loads(job.kwargs["json"])
+                    (metadata.get("credential") or {}).pop("password", None)
             except (json.JSONDecodeError, KeyError):
                 pass
 
@@ -62,6 +99,7 @@ class JobResponse(BaseModel):
             metadata=metadata,
             attempts=getattr(job, "attempts", 0),
             error=getattr(job, "error", None),
+            error_summary=summarize_error(getattr(job, "error", None)),
         )
 
     @classmethod
@@ -118,10 +156,38 @@ class JobResponse(BaseModel):
             metadata=self.metadata,
             attempts=self.attempts,
             error=self.error,
+            error_summary=self.error_summary,
         )
 
+    def output_in_order(self, commands: List[str]) -> List[str]:
+        """The output of each command, including one that was sent twice."""
+        data = self.command_data or {}
+        # Output from the cache is there once, however often it was asked for.
+        return [
+            data.get(key, data.get(command, ""))
+            for command, key in zip(commands, result_keys(commands))
+        ]
 
-class SendCommandRequest(BaseModel):
+
+class DeviceOverrides(BaseModel):
+    """What a device request can say about the device, over its inventory."""
+
+    adapter: Optional[Literal["netmiko", "scrapli"]] = Field(
+        None, description="Adapter to use instead of the device's from inventory"
+    )
+    adapter_driver: Optional[str] = Field(
+        None,
+        description="Driver to use instead of the device's from inventory. With "
+        "this and credential_id (or username and password), the device need not be "
+        "in inventory: its name is then taken as the address to connect to.",
+    )
+    credential_id: Optional[str] = Field(
+        None,
+        description="Stored credential to use instead of the device's from inventory",
+    )
+
+
+class SendCommandRequest(DeviceOverrides):
     """Request body for sending a single command to a device."""
 
     command: str = Field(..., description="The command to execute")
@@ -149,6 +215,10 @@ class SendCommandRequest(BaseModel):
         10,
         description="Seconds each attempt may spend on the device, including connecting. "
         "With wait=true, also how long the request waits for a result.",
+    )
+    retries: int = Field(
+        3,
+        description="Number of times to try the command in all, when it fails for a reason that may pass. Use 1 for a command that must not run twice.",
     )
     use_cache: bool = Field(False, description="Use cache for command results")
     cache_ttl: Optional[int] = Field(None, description="Cache TTL in seconds")
@@ -245,7 +315,7 @@ class CommandSpec(BaseModel):
     )
 
 
-class SendCommandsRequest(BaseModel):
+class SendCommandsRequest(DeviceOverrides):
     """Request body for sending multiple commands with per-command configuration."""
 
     commands: Union[List[str], List[CommandSpec]] = Field(
@@ -282,7 +352,7 @@ class SendCommandsRequest(BaseModel):
     )
     retries: int = Field(
         3,
-        description="Number of times to retry on transient failures (network errors, command timeouts, etc.). Does not affect semaphore acquisition attempts.",
+        description="Number of times to try the commands in all, when they fail for a reason that may pass (network errors, command timeouts, etc.). Use 1 for commands that must not run twice. Waiting for a busy device does not count.",
     )
     max_queue_wait: int = Field(
         300,
@@ -330,7 +400,7 @@ class SendCommandsRequest(BaseModel):
         return normalized
 
 
-class SendConfigsRequest(BaseModel):
+class SendConfigsRequest(DeviceOverrides):
     """Request body for sending configuration commands."""
     config_lines: list[str] = Field(..., description="List of configuration commands to apply")
     wait: bool = Field(False, description="Wait for job completion")
@@ -339,7 +409,7 @@ class SendConfigsRequest(BaseModel):
         description="Seconds each attempt may spend on the device, including connecting. "
         "With wait=true, also how long the request waits for a result.",
     )
-    retries: int = Field(3, description="Number of times to retry on transient failures")
+    retries: int = Field(3, description="Number of times to try in all, when it fails for a reason that may pass. Use 1 to never apply the lines twice.")
     max_queue_wait: int = Field(300, description="Maximum total seconds to wait for device semaphore acquisition across all retry attempts")
     adapter_options: dict[str, Any] = Field(
         default_factory=dict,

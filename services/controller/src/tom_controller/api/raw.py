@@ -7,7 +7,7 @@ from starlette.requests import Request
 
 from tom_shared.models import NetmikoSendCommandModel, ScrapliSendCommandModel
 from tom_shared.models.models import StoredCredential, InlineSSHCredential
-from tom_controller.api.helpers import enqueue_job
+from tom_controller.api.helpers import enqueue_job, plain_text_failure
 from tom_controller.api.models import JobResponse, RawCommandRequest
 from tom_controller.exceptions import (
     TomAuthException,
@@ -19,16 +19,6 @@ from tom_controller.parsing import parse_output
 from tom_controller.validation import describe_validation_error
 
 router = APIRouter(tags=["raw"])
-
-
-def _extract_error_message(error: str | None) -> str:
-    """Extract a clean error message from a traceback string."""
-    if not error:
-        return "Command execution failed"
-    error_lines = error.strip().split("\n")
-    if error_lines:
-        return error_lines[-1]
-    return "Command execution failed"
 
 
 def _raise_or_plain(
@@ -120,15 +110,10 @@ async def send_netmiko_command(
 
     # Handle completed job
     if body.wait:
-        if response.status == "FAILED":
-            if body.raw_output:
-                return PlainTextResponse(
-                    content=_extract_error_message(response.error),
-                    status_code=502,
-                )
-
         # Raw output mode
         if body.raw_output:
+            if failure := plain_text_failure(response):
+                return failure
             output = response.get_command_output(body.command)
             return PlainTextResponse(content=output or "")
 
@@ -227,15 +212,10 @@ async def send_scrapli_command(
 
     # Handle completed job
     if body.wait:
-        if response.status == "FAILED":
-            if body.raw_output:
-                return PlainTextResponse(
-                    content=_extract_error_message(response.error),
-                    status_code=502,
-                )
-
         # Raw output mode
         if body.raw_output:
+            if failure := plain_text_failure(response):
+                return failure
             output = response.get_command_output(body.command)
             return PlainTextResponse(content=output or "")
 

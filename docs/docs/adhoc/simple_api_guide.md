@@ -39,7 +39,7 @@ Set `raw_output=true` to opt out of the JobResponse envelope and get plain text 
 
 **Requires:** `wait=true`
 
-**Error responses:** Returns appropriate HTTP status codes (404, 500, 502) with plain text error messages. 500 indicates a queue infrastructure failure; 502 indicates the device command failed.
+**Error responses:** Returns appropriate HTTP status codes (404, 500, 502, 504) with plain text error messages. 500 indicates a queue infrastructure failure; 502 indicates the device command failed; 504 means there was no result in time, and the job may still complete.
 
 ## Start a job (device via inventory)
 
@@ -58,6 +58,7 @@ Set `raw_output=true` to opt out of the JobResponse envelope and get plain text 
 - `template` (string): Template filename to use for parsing
 - `include_raw` (bool): Include raw output along with parsed data
 - `username`/`password`: Optional inline credential override
+- `adapter`, `adapter_driver`, `credential_id`: Replace the device's inventory values for this request. With a driver and a credential, the host need not be in inventory
 
 **Behavior:**
 - If `wait=true`, API returns parsed or raw output depending on parameters.

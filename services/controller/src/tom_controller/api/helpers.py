@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 import saq
+from fastapi.responses import PlainTextResponse
 from redis.exceptions import RedisError
 from saq.job import Job, TERMINAL_STATUSES
 from saq import Status
@@ -14,7 +15,7 @@ from tom_shared.models import (
     ScrapliSendConfigModel,
 )
 
-from tom_controller.api.models import JobResponse
+from tom_controller.api.models import JobResponse, summarize_error
 from tom_controller.exceptions import TomJobEnqueueError
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,25 @@ DeviceJobArguments = (
 # listener is subscribed, causing the notification to be lost. After these
 # polls, we rely solely on pubsub for the remainder of the timeout.
 _GUARD_POLL_DELAYS = [0.01, 0.05, 0.10, 0.20]
+
+
+def plain_text_failure(response: JobResponse) -> PlainTextResponse | None:
+    """What raw output mode returns for a job without output, or None.
+
+    502 when the job failed, 504 when the wait for it ended first.
+    """
+    if response.status == "COMPLETE":
+        return None
+    if response.status in ("FAILED", "ABORTED"):
+        return PlainTextResponse(
+            content=response.error_summary or f"Job {response.status.lower()}",
+            status_code=502,
+        )
+    return PlainTextResponse(
+        content=f"No result yet: job {response.job_id} is {response.status}. "
+        "It may still run, and its result will be at /api/job/" + response.job_id,
+        status_code=504,
+    )
 
 
 async def _wait_for_job(job: Job, timeout: float) -> None:
@@ -148,19 +168,9 @@ async def enqueue_job(
                 f"after {job.attempts} attempt(s)"
             )
         elif job.status == Status.FAILED:
-            error_summary = None
-            if job.error:
-                if "AuthenticationException" in job.error:
-                    error_summary = "Authentication failed"
-                elif "GatingException" in job.error:
-                    error_summary = "Device busy"
-                else:
-                    error_lines = job.error.strip().split("\n")
-                    if error_lines:
-                        error_summary = error_lines[-1][:200]
             logger.error(
                 f"Job {job.id}{label} FAILED after {job.attempts} "
-                f"attempt(s) - {error_summary or 'Unknown error'}"
+                f"attempt(s) - {summarize_error(job.error) or 'Unknown error'}"
             )
         elif job.status == Status.ABORTED:
             logger.warning(

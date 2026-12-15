@@ -39,6 +39,8 @@ class FakeDevice:
     config_lines: list[str] = field(default_factory=list)
     # Every line a client has sent, passwords excluded.
     commands: list[str] = field(default_factory=list)
+    # How each 'reload' was answered.
+    reload_answers: list[str] = field(default_factory=list)
     privileged_sessions: int = 0
     # SSH connections accepted so far, and those open now.
     connections: int = 0
@@ -142,6 +144,11 @@ class FakeDevice:
                 elif configuring and command:
                     self.config_lines.append(command)
                     reply()
+                elif command == "reload":
+                    process.stdout.write("Proceed with reload? [confirm]")
+                    answer = await process.stdin.readline()
+                    self.reload_answers.append(answer.strip())
+                    reply("\nReload answered")
                 elif command == "show slow":
                     await asyncio.sleep(self.slow_command_seconds)
                     reply("slow output")
