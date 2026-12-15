@@ -27,17 +27,13 @@ class NetmikoAdapter:
             raise TomException("SSH Credentials missing!")
 
         try:
-            connection_args = {
-                "host": self.host,
-                "username": self.credential.username,
-                "password": self.credential.password,
-                "device_type": self.device_type,
-                "port": self.port,
-            }
-            if self.device_type == "cisco_asa":
-                connection_args["secret"] = self.credential.password
-
-            self.connection = ConnectHandler(**connection_args)
+            self.connection = ConnectHandler(
+                host=self.host,
+                username=self.credential.username,
+                password=self.credential.password,
+                device_type=self.device_type,
+                port=self.port,
+            )
         except NetmikoAuthenticationException as e:
             # Wrap authentication exceptions so they won't be retried
             raise AuthenticationException(
