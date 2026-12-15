@@ -17,8 +17,15 @@ Reliability of the path that touches devices.
     dequeue
   - Seen as healthy jobs ending `aborted` with the error `swept`
   - Device-busy polling multiplies the dequeues, and with them the exposure
-  - Check whether a newer SAQ fixes it; otherwise report it upstream and reduce
-    the exposure
+  - Not fixed as of SAQ 0.26.5. Upstream has declined to change the Redis
+    queue (tobymao/saq issues 277, 310 and 315) and leaves a grace window to
+    the client. A further fix is proposed in pull request 329.
+  - Reading SAQ's sweep, a swept job that still has retries is re-queued by
+    the sweep itself, so it can also run a second time. Not reproduced in Tom.
+  - Options: a queue subclass whose sweep leaves a job alone until it has seen
+    it not yet active on two consecutive sweeps; a longer sweep interval,
+    which lowers the rate without removing the race; fewer dequeues, through
+    the device-busy polling change below
 - Cisco ASA sessions that start at an already-privileged prompt
   - These fail with `Unable to enter enable mode`
   - `password_as_secret` in adapter options is the intended fix. It is tested
