@@ -10,7 +10,8 @@ from tom_shared.models import (
     ScrapliSendCommandModel,
     ScrapliSendConfigModel,
     CommandExecutionResult,
-    ConfigExecutionResult
+    ConfigExecutionResult,
+    device_label,
 )
 from tom_shared.cache import CacheManager
 
@@ -47,6 +48,7 @@ async def send_commands_netmiko(ctx: saq.types.Context, json: str):
     job_id = ctx["job"].id
 
     device_id = f"{model.host}:{model.port}"
+    device = device_label(model.host, model.port, model.device_name)
 
     use_cache = model.use_cache
     cache_refresh = model.cache_refresh
@@ -91,10 +93,10 @@ async def send_commands_netmiko(ctx: saq.types.Context, json: str):
 
     if needed_commands:
         async with device_lease(
-            ctx, redis_client, device_id, job_id, model.max_queue_wait
+            ctx, redis_client, device_id, job_id, model.max_queue_wait, device
         ):
             logger.info(
-                f"Job {job_id}: Executing {len(needed_commands)} command(s) on {device_id} "
+                f"Job {job_id}: Executing {len(needed_commands)} command(s) on {device} "
                 f"[netmiko/{model.device_type}]"
             )
 
@@ -112,7 +114,7 @@ async def send_commands_netmiko(ctx: saq.types.Context, json: str):
                 results.update(result)
 
             logger.debug(
-                f"Job {job_id}: Successfully executed {len(needed_commands)} command(s) on {device_id}"
+                f"Job {job_id}: Successfully executed {len(needed_commands)} command(s) on {device}"
             )
 
     # Create structured result with metadata
@@ -135,10 +137,13 @@ async def send_configs_netmiko(ctx: saq.types.Context, json: str):
     job_id = ctx["job"].id
 
     device_id = f"{model.host}:{model.port}"
+    device = device_label(model.host, model.port, model.device_name)
 
-    async with device_lease(ctx, redis_client, device_id, job_id, model.max_queue_wait):
+    async with device_lease(
+        ctx, redis_client, device_id, job_id, model.max_queue_wait, device
+    ):
         logger.info(
-            f"Job {job_id}: Sending configuration to {device_id} [netmiko/{model.device_type}]"
+            f"Job {job_id}: Sending configuration to {device} [netmiko/{model.device_type}]"
         )
 
         async with await NetmikoAdapter.from_model(model, credential_store) as adapter:
@@ -159,6 +164,7 @@ async def send_commands_scrapli(ctx: saq.types.Context, json: str):
 
     job_id = ctx["job"].id
     device_id = f"{model.host}:{model.port}"
+    device = device_label(model.host, model.port, model.device_name)
 
     use_cache = model.use_cache
     cache_refresh = model.cache_refresh
@@ -203,10 +209,10 @@ async def send_commands_scrapli(ctx: saq.types.Context, json: str):
 
     if needed_commands:
         async with device_lease(
-            ctx, redis_client, device_id, job_id, model.max_queue_wait
+            ctx, redis_client, device_id, job_id, model.max_queue_wait, device
         ):
             logger.info(
-                f"Job {job_id}: Executing {len(needed_commands)} command(s) on {device_id} "
+                f"Job {job_id}: Executing {len(needed_commands)} command(s) on {device} "
                 f"[scrapli/{model.device_type}]"
             )
 
@@ -224,7 +230,7 @@ async def send_commands_scrapli(ctx: saq.types.Context, json: str):
                 results.update(result)
 
             logger.debug(
-                f"Job {job_id}: Successfully executed {len(needed_commands)} command(s) on {device_id}"
+                f"Job {job_id}: Successfully executed {len(needed_commands)} command(s) on {device}"
             )
 
     # Create structured result with metadata
@@ -246,9 +252,12 @@ async def send_configs_scrapli(ctx: saq.types.Context, json: str):
 
     job_id = ctx["job"].id
     device_id = f"{model.host}:{model.port}"
+    device = device_label(model.host, model.port, model.device_name)
 
-    async with device_lease(ctx, redis_client, device_id, job_id, model.max_queue_wait):
-        logger.info(f"Job {job_id}: Sending configuration to {device_id} [scrapli/{model.device_type}]")
+    async with device_lease(
+        ctx, redis_client, device_id, job_id, model.max_queue_wait, device
+    ):
+        logger.info(f"Job {job_id}: Sending configuration to {device} [scrapli/{model.device_type}]")
 
         async with await ScrapliAsyncAdapter.from_model(model, credential_store) as adapter:
             result = await adapter.send_configs(model.config_commands)

@@ -1,5 +1,6 @@
 """NetBox inventory plugin for Tom."""
 
+import logging
 import os
 from typing import Any, Literal, Optional, cast
 
@@ -10,6 +11,8 @@ from tom_controller.config import Settings
 from tom_controller.exceptions import TomNotFoundException
 from tom_controller.inventory.inventory import DeviceConfig
 from tom_controller.Plugins.inventory.record_fields import read_mapping
+
+logger = logging.getLogger(__name__)
 
 
 class NetBoxSettings(PluginSettings):
@@ -238,7 +241,7 @@ class NetBoxInventoryPlugin(InventoryPlugin):
 
         except Exception as e:
             # Log error but don't crash
-            print(f"Error fetching device {device_id} from NetBox: {e}")
+            logger.error(f"Error fetching device {device_id} from NetBox: {e}")
             return None
 
     def get_devices(
@@ -263,9 +266,9 @@ class NetBoxInventoryPlugin(InventoryPlugin):
             ]  # pyright: ignore [reportAttributeAccessIssue]
 
         except Exception as e:
-            print(f"Error fetching devices from NetBox: {e}")
+            logger.error(f"Error fetching devices from NetBox: {e}")
             if "400" in str(e):
-                print(
+                logger.error(
                     "Check your filter configuration (status/role/location/tag) - values must match what exists in your NetBox instance, or set to [] to disable filtering."
                 )
             return []
@@ -310,9 +313,9 @@ class NetBoxInventoryPlugin(InventoryPlugin):
             return result
 
         except Exception as e:
-            print(f"Error fetching devices from NetBox: {e}")
+            logger.error(f"Error fetching devices from NetBox: {e}")
             if "400" in str(e):
-                print(
+                logger.error(
                     "Check your filter configuration (status/role/location/tag) - values must match what exists in your NetBox instance, or set to [] to disable filtering."
                 )
             return []

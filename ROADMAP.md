@@ -37,14 +37,6 @@ Reliability of the path that touches devices.
     vrnetlab). The current tests use an in-process SSH server that behaves
     like a device CLI.
   - Cover the job functions that sit between the queue and the adapters
-- Logging: fix
-  - Worker lines identify a device only by host address, and controller lines
-    only by inventory name. Carry the inventory name into the job so the two
-    can be matched.
-  - The Nautobot and NetBox inventory plugins report failures with `print`,
-    so those lines carry no level, timestamp, or logger name
-  - No line states a job's age. Finding jobs that had outlived their purpose
-    required decoding creation time from the job id.
 - Logging: volume, to talk through before changing
   - A failed connection writes the full traceback more than once: SAQ logs it,
     and Tom logs lines derived from it. One busy deployment wrote about 90,000

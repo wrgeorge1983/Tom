@@ -92,7 +92,7 @@ class RetryHandler:
         )
 
     @staticmethod
-    def handle_device_busy(job: Job, device_id: str, max_queue_wait: int) -> None:
+    def handle_device_busy(job: Job, device: str, max_queue_wait: int) -> None:
         """Account for a poll that found the device busy.
 
         Returns after configuring the job to be polled again. Raises
@@ -106,7 +106,7 @@ class RetryHandler:
             state["gating_start"] = now
             state["gating_polls"] = 0
             logger.info(
-                f"Job {job.id}: Device {device_id} busy, polling every "
+                f"Job {job.id}: Device {device} busy, polling every "
                 f"{RetryHandler.GATING_RETRY_INTERVAL}s for up to {max_queue_wait}s"
             )
 
@@ -117,7 +117,7 @@ class RetryHandler:
         if elapsed >= max_queue_wait:
             job.retries = job.attempts
             raise GatingException(
-                f"Device {device_id} stayed busy for {elapsed:.1f}s over {polls} polls "
+                f"Device {device} stayed busy for {elapsed:.1f}s over {polls} polls "
                 f"(max_queue_wait={max_queue_wait}s)"
             )
 
@@ -127,12 +127,12 @@ class RetryHandler:
 
         if polls % 10 == 0:
             logger.info(
-                f"Job {job.id}: Device {device_id} still busy after {polls} polls "
+                f"Job {job.id}: Device {device} still busy after {polls} polls "
                 f"({elapsed:.1f}s elapsed, {max_queue_wait - elapsed:.1f}s remaining)"
             )
 
     @staticmethod
-    def begin_execution(job: Job, device_id: str) -> None:
+    def begin_execution(job: Job, device: str) -> None:
         """Account for an execution, once the device lease is held.
 
         Sets SAQ's retry fields so that a failure of this execution is retried
@@ -144,7 +144,7 @@ class RetryHandler:
         if state["gating_start"] is not None:
             waited = time.time() - state["gating_start"]
             logger.info(
-                f"Job {job.id}: Device {device_id} lease acquired after "
+                f"Job {job.id}: Device {device} lease acquired after "
                 f"{state['gating_polls']} polls ({waited:.1f}s)"
             )
             state["gating_start"] = None

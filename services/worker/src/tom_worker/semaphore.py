@@ -69,6 +69,7 @@ async def device_lease(
     device_id: str,
     job_id: str,
     max_queue_wait: int,
+    device_label: str | None = None,
 ):
     """
     Async context manager that holds the device lease for one execution.
@@ -86,21 +87,23 @@ async def device_lease(
                 result = await adapter.send_commands(commands)
     """
     job = ctx["job"]
+    # device_id keys the lease. The label is what log lines and errors show.
+    label = device_label or device_id
     RetryHandler.check_lifetime(job, max_queue_wait)
 
     semaphore = DeviceSemaphore(redis_client=redis_client, device_id=device_id)
     if not await semaphore.acquire_lease(job_id):
-        RetryHandler.handle_device_busy(job, device_id, max_queue_wait)
+        RetryHandler.handle_device_busy(job, label, max_queue_wait)
         # SAQ re-queues a cancelled job without logging a traceback or
         # treating it as a failure.
         raise asyncio.CancelledError()
 
     try:
-        RetryHandler.begin_execution(job, device_id)
+        RetryHandler.begin_execution(job, label)
         yield semaphore
     except PermanentException as e:
         job.retries = job.attempts
-        logger.error(f"Non-retryable error for {device_id}: {e}")
+        logger.error(f"Job {job_id}: Non-retryable error for {label}: {e}")
         raise
     finally:
         await semaphore.release_lease(job_id)

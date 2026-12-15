@@ -117,9 +117,17 @@ ADAPTER_OPTIONS_MODELS: Dict[str, type[BaseModel]] = {
 }
 
 
+def device_label(host: str, port: int, device_name: Optional[str] = None) -> str:
+    """How log lines identify a device: its inventory name, when the job came
+    from inventory, and the address the worker connects to."""
+    address = f"{host}:{port}"
+    return f"{device_name} ({address})" if device_name else address
+
+
 class NetmikoSendCommandModel(BaseModel):
     host: str
     port: int
+    device_name: Optional[str] = None
     device_type: str
     commands: list[str]
     credential: CredentialSource = Field(discriminator="type")
@@ -133,6 +141,7 @@ class NetmikoSendCommandModel(BaseModel):
 class NetmikoSendConfigModel(BaseModel):
     host: str
     port: int
+    device_name: Optional[str] = None
     device_type: str
     config_commands: list[str]
     credential: CredentialSource = Field(discriminator="type")
@@ -143,6 +152,7 @@ class NetmikoSendConfigModel(BaseModel):
 class ScrapliSendCommandModel(BaseModel):
     host: str
     port: int
+    device_name: Optional[str] = None
     device_type: str
     commands: list[str]
     credential: CredentialSource = Field(discriminator="type")
@@ -156,6 +166,7 @@ class ScrapliSendCommandModel(BaseModel):
 class ScrapliSendConfigModel(BaseModel):
     host: str
     port: int
+    device_name: Optional[str] = None
     device_type: str
     config_commands: list[str]
     credential: CredentialSource = Field(discriminator="type")

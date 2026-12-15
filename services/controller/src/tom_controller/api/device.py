@@ -121,6 +121,7 @@ async def _execute_device_job(
 
     kwargs = {
         "host": params.device_config.host,
+        "device_name": device_name,
         "device_type": params.device_config.adapter_driver,
         "commands": params.commands,
         "credential": params.credential,
@@ -178,6 +179,7 @@ async def _execute_config_device_job(
     adapter = params.device_config.adapter
     kwargs = {
         "host": params.device_config.host,
+        "device_name": device_name,
         "device_type": params.device_config.adapter_driver,
         "config_commands": params.config_lines,
         "credential": params.credential,
