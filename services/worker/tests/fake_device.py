@@ -102,7 +102,8 @@ class FakeDevice:
             return f"{self.hostname}{'#' if privileged else '>'}"
 
         def reply(text: str = "") -> None:
-            process.stdout.write(f"{text}\n{prompt()}" if text else prompt())
+            # The prompt always starts a line, even if the client typed ahead.
+            process.stdout.write(f"{text}\n{prompt()}")
 
         if privileged:
             self.privileged_sessions += 1

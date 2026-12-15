@@ -11,15 +11,10 @@ Completed work is recorded in the release tags and git history.
 
 Reliability of the path that touches devices.
 
-- Cisco ASA sessions that start at an already-privileged prompt
-  - These fail with `Unable to enter enable mode`
-  - `password_as_secret` in adapter options is the intended fix. It is tested
-    against a simulated device only; confirm it against one of the affected
-    ASAs.
-- Adapter tests: remaining work
-  - Run both adapters against real network operating systems (containerlab or
-    vrnetlab). The current tests use an in-process SSH server that behaves
-    like a device CLI.
+- Adapter tests: remaining platforms
+  - `services/worker/tests/test_live_devices.py` runs read-only checks against
+    real devices. IOS, IOS-XE, NX-OS, ASA and PAN-OS pass. Arista EOS, Junos and
+    IOS-XR have not been run.
 
 ## Next
 

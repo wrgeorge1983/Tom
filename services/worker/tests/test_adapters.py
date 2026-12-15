@@ -172,6 +172,15 @@ async def test_scrapli_timeout_socket_limits_the_wait_for_a_silent_host(silent_p
             await adapter.connect()
 
 
+@device_options(slow_prompt_seconds=0.5)
+@BOTH_ADAPTERS
+async def test_waits_for_a_slow_first_prompt(device, make_adapter):
+    async with make_adapter(device) as adapter:
+        results = await adapter.send_commands(["show clock"])
+
+    assert results["show clock"] == "12:00:00.000 UTC Mon Dec 14 2026"
+
+
 @pytest.mark.parametrize(
     "device",
     [{"slow_login_seconds": 2.0}, {"slow_prompt_seconds": 2.0}],

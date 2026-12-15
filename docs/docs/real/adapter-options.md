@@ -89,6 +89,14 @@ adapter_options:
     - diffie-hellman-group1-sha1
 ```
 
+A device that only offers a CBC cipher, reached through Scrapli. Netmiko offers these ciphers by default:
+
+```yaml
+adapter_options:
+  encryption_algs:
+    - 3des-cbc
+```
+
 A device that advertises a key exchange algorithm it does not handle correctly, reached through Netmiko:
 
 ```yaml
