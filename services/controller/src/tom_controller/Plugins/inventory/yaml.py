@@ -1,16 +1,21 @@
 from typing import Optional
+import logging
 import os
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import yaml
 
+from pydantic import ValidationError
 from pydantic_settings import SettingsConfigDict
 
 from tom_controller.Plugins.base import InventoryPlugin, PluginSettings
 from tom_controller.config import Settings
 from tom_controller.exceptions import TomNotFoundException
 from tom_controller.inventory.inventory import DeviceConfig
+from tom_controller.validation import adapter_options_problem, describe_validation_error
+
+logger = logging.getLogger(__name__)
 
 
 class YamlSettings(PluginSettings):
@@ -57,7 +62,32 @@ class YamlInventoryPlugin(InventoryPlugin):
         
         with open(self.filename, "r") as f:
             self.data = yaml.safe_load(f)
-    
+
+        self._report_invalid_entries()
+
+    def _report_invalid_entries(self) -> None:
+        """Log every entry that jobs could not use.
+
+        The other devices still work, so this does not stop the controller.
+        """
+        for name, entry in (self.data or {}).items():
+            if not isinstance(entry, dict):
+                problem = f"expected a mapping, found {type(entry).__name__}"
+            else:
+                try:
+                    config = DeviceConfig(**entry)
+                except ValidationError as e:
+                    problem = describe_validation_error(e)
+                else:
+                    problem = adapter_options_problem(
+                        config.adapter, config.adapter_options
+                    )
+            if problem:
+                logger.error(
+                    f"Inventory entry for '{name}' in {self.filename} is invalid: "
+                    f"{problem}"
+                )
+
     def get_device_config(self, device_name: str) -> DeviceConfig:
         """Get device configuration from YAML inventory (sync version)."""
         if self.data is None:

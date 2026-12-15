@@ -7,7 +7,7 @@ from starlette.requests import Request
 
 from tom_shared.models import NetmikoSendCommandModel, ScrapliSendCommandModel
 from tom_shared.models.models import StoredCredential, InlineSSHCredential
-from tom_controller.api.helpers import describe_validation_error, enqueue_job
+from tom_controller.api.helpers import enqueue_job
 from tom_controller.api.models import JobResponse, RawCommandRequest
 from tom_controller.exceptions import (
     TomAuthException,
@@ -16,6 +16,7 @@ from tom_controller.exceptions import (
     TomValidationException,
 )
 from tom_controller.parsing import parse_output
+from tom_controller.validation import describe_validation_error
 
 router = APIRouter(tags=["raw"])
 

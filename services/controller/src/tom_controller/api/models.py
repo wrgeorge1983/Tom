@@ -149,6 +149,11 @@ class SendCommandRequest(BaseModel):
     use_cache: bool = Field(False, description="Use cache for command results")
     cache_ttl: Optional[int] = Field(None, description="Cache TTL in seconds")
     cache_refresh: bool = Field(False, description="Force refresh cache")
+    adapter_options: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Connection options for this request. They are added to the "
+        "device's options from inventory, and replace those with the same name.",
+    )
     # Optional credentials override
     username: Optional[str] = Field(
         None, description="Override username (requires password)"
@@ -276,6 +281,11 @@ class SendCommandsRequest(BaseModel):
     use_cache: bool = Field(True, description="Use cache for command results")
     cache_refresh: bool = Field(False, description="Force refresh cache")
     cache_ttl: Optional[int] = Field(None, description="Cache TTL in seconds")
+    adapter_options: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Connection options for this request. They are added to the "
+        "device's options from inventory, and replace those with the same name.",
+    )
     # Optional credentials override
     username: Optional[str] = Field(
         None, description="Override username (requires password)"
@@ -317,5 +327,10 @@ class SendConfigsRequest(BaseModel):
     timeout: int = Field(10, description="Timeout in seconds for device command execution")
     retries: int = Field(3, description="Number of times to retry on transient failures")
     max_queue_wait: int = Field(300, description="Maximum total seconds to wait for device semaphore acquisition across all retry attempts")
+    adapter_options: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Connection options for this request. They are added to the "
+        "device's options from inventory, and replace those with the same name.",
+    )
     username: Optional[str] = Field(None, description="Override username (requires password)")
     password: Optional[str] = Field(None, description="Override password (requires username)")

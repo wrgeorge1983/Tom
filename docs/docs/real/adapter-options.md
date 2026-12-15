@@ -54,6 +54,17 @@ Netmiko's `cisco_asa` driver behaves differently depending on whether it has a s
 | [Nautobot](inventory-nautobot.md#adapter-options) | A JSON custom field, or a mapping in config context |
 | [NetBox](inventory-netbox.md#adapter-options) | A JSON custom field, or a mapping in config context |
 
+The device endpoints (`send_command`, `send_commands` and `send_configs`) also take `adapter_options` in the request body. They are added to the device's inventory options for that request only, and replace the ones with the same name. Set an option to `null` to use the adapter's default instead of the inventory's value.
+
+```json
+{
+  "command": "show tech-support",
+  "wait": true,
+  "timeout": 180,
+  "adapter_options": {"read_timeout_override": 170}
+}
+```
+
 The raw endpoints (`/api/raw/send_netmiko_command` and `/api/raw/send_scrapli_command`) take `adapter_options` in the request body, since they do not use inventory.
 
 ## Examples
@@ -98,4 +109,10 @@ Options are checked when a job is created. A request for a device whose inventor
 Inventory entry for 'router1' is invalid: adapter_options.con_timeout: Extra inputs are not permitted
 ```
 
-SolarWinds mappings are also checked when the controller starts. A raw request with an invalid option is rejected with a 400.
+An invalid option in a request is rejected with a 400.
+
+Inventory is also checked before any job needs it:
+
+- **YAML:** every entry is checked when the controller starts. Invalid ones are logged as errors, and the other devices keep working.
+- **SolarWinds:** mappings are checked when the controller starts, and an invalid one stops it.
+- **Nautobot and NetBox:** devices are checked whenever inventory is listed or exported, and invalid ones are logged as errors.

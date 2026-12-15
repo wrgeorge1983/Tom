@@ -15,13 +15,23 @@ from tom_controller.api.device import (
     JobExecutionParams,
     _execute_config_device_job,
     _execute_device_job,
+    send_inventory_command,
+    send_inventory_commands,
+    send_inventory_configs,
 )
-from tom_controller.api.models import RawCommandRequest
+from tom_controller.api.models import (
+    RawCommandRequest,
+    SendCommandRequest,
+    SendCommandsRequest,
+    SendConfigsRequest,
+)
 from tom_controller.api.raw import send_netmiko_command, send_scrapli_command
+from tom_controller.config import Settings
 from tom_controller.exceptions import TomException, TomValidationException
-from tom_controller.inventory.inventory import DeviceConfig
+from tom_controller.inventory.inventory import DeviceConfig, InventoryStore
 from tom_controller.Plugins.inventory.record_fields import read_mapping
 from tom_controller.Plugins.inventory.solarwinds import SolarWindsDeviceAction
+from tom_controller.Plugins.inventory.yaml import YamlInventoryPlugin, YamlSettings
 from tom_shared.models import NetmikoAdapterOptions, ScrapliAdapterOptions
 from tom_shared.models.models import StoredCredential
 
@@ -187,6 +197,127 @@ class TestRawRequestOptions:
         assert str(failure.value) == (
             "Invalid request: adapter_options.con_timeout: Extra inputs are not permitted"
         )
+
+
+class OneDevice(InventoryStore):
+    """An inventory that holds one device."""
+
+    def __init__(self, config: DeviceConfig):
+        super().__init__()
+        self.config = config
+
+    def get_device_config(self, device_name: str) -> DeviceConfig:
+        return self.config
+
+
+DEVICE_ENDPOINTS = pytest.mark.parametrize(
+    ("endpoint", "request_model", "content"),
+    [
+        (send_inventory_command, SendCommandRequest, {"command": "show version"}),
+        (send_inventory_commands, SendCommandsRequest, {"commands": ["show version"]}),
+        (send_inventory_configs, SendConfigsRequest, {"config_lines": ["hostname r1"]}),
+    ],
+    ids=["command", "commands", "configs"],
+)
+
+
+def request_for(queue: saq.Queue) -> Request:
+    app = FastAPI()
+    app.state.queue = queue
+    return Request({"type": "http", "app": app})
+
+
+class TestDeviceRequestOptions:
+    @pytest.mark.integration
+    @DEVICE_ENDPOINTS
+    async def test_request_options_are_added_to_and_replace_inventory_options(
+        self, queue, queued_job_arguments, endpoint, request_model, content
+    ):
+        config = device(conn_timeout=20, banner_timeout=30, auth_timeout=40)
+        body = request_model(
+            **content,
+            adapter_options={
+                "conn_timeout": 5,
+                "banner_timeout": None,
+                "read_timeout_override": 60,
+            },
+        )
+
+        await endpoint(request_for(queue), "router1", body, OneDevice(config))
+
+        options = (await queued_job_arguments())["adapter_options"]
+        assert options["conn_timeout"] == 5.0
+        assert options["banner_timeout"] is None
+        assert options["auth_timeout"] == 40.0
+        assert options["read_timeout_override"] == 60.0
+        assert config.adapter_options["conn_timeout"] == 20
+
+    @DEVICE_ENDPOINTS
+    async def test_an_invalid_request_option_is_blamed_on_the_request(
+        self, endpoint, request_model, content
+    ):
+        body = request_model(**content, adapter_options={"con_timeout": 20})
+
+        with pytest.raises(TomValidationException) as failure:
+            await endpoint(
+                request_for(unconnected_queue()), "router1", body, OneDevice(device())
+            )
+
+        assert str(failure.value) == (
+            "Invalid request: adapter_options.con_timeout: Extra inputs are not permitted"
+        )
+
+    async def test_raw_output_mode_reports_it_as_a_plain_text_400(self):
+        body = SendCommandRequest(
+            command="show version",
+            wait=True,
+            raw_output=True,
+            adapter_options={"con_timeout": 20},
+        )
+
+        response = await send_inventory_command(
+            request_for(unconnected_queue()), "router1", body, OneDevice(device())
+        )
+
+        assert isinstance(response, PlainTextResponse)
+        assert response.status_code == 400
+        assert b"adapter_options.con_timeout" in response.body
+
+
+def test_yaml_inventory_reports_invalid_entries_when_it_loads(tmp_path, caplog):
+    (tmp_path / "inventory.yml").write_text("""
+good:
+  adapter: netmiko
+  adapter_driver: cisco_ios
+  host: 192.0.2.1
+  credential_id: default
+  adapter_options: {conn_timeout: 20}
+misspelled:
+  adapter: netmiko
+  adapter_driver: cisco_ios
+  host: 192.0.2.2
+  credential_id: default
+  adapter_options: {con_timeout: 20}
+no_host:
+  adapter: netmiko
+  adapter_driver: cisco_ios
+  credential_id: default
+empty:
+""")
+
+    with caplog.at_level(logging.ERROR):
+        inventory = YamlInventoryPlugin(
+            YamlSettings(inventory_file="inventory.yml"),
+            Settings(project_root=str(tmp_path)),
+        )
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == 3
+    assert "'misspelled'" in messages[0]
+    assert "adapter_options.con_timeout: Extra inputs" in messages[0]
+    assert "'no_host'" in messages[1] and "host: Field required" in messages[1]
+    assert "'empty'" in messages[2] and "expected a mapping" in messages[2]
+    assert inventory.get_device_config("good").host == "192.0.2.1"
 
 
 class TestReadMapping:

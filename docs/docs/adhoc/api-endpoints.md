@@ -97,6 +97,7 @@ Send a single command to a device from inventory.
 | `parser` | string | "textfsm" | Parser to use ("textfsm" or "ttp") |
 | `template` | string | null | Explicit template name for parsing |
 | `include_raw` | bool | false | Include raw output with parsed result |
+| `adapter_options` | object | {} | [Adapter options](../real/adapter-options.md) for this request, on top of the device's own |
 | `username` | string | null | Override username (requires password) |
 | `password` | string | null | Override password (requires username) |
 
@@ -177,6 +178,7 @@ Raw output for multiple commands is formatted as:
 | `cache_ttl` | int | null | Cache TTL in seconds |
 | `retries` | int | 3 | Number of retries on transient failures |
 | `max_queue_wait` | int | 300 | Max seconds to wait for the job's turn on the device, for each execution. See [Order of jobs](#order-of-jobs) |
+| `adapter_options` | object | {} | [Adapter options](../real/adapter-options.md) for this request, on top of the device's own |
 | `username` | string | null | Override credentials |
 | `password` | string | null | Override credentials |
 
@@ -230,6 +232,7 @@ This endpoint is fundamentally different from `send_command`/`send_commands`:
 | `timeout` | int | 10 | Timeout in seconds |
 | `retries` | int | 3 | Number of retries on transient failures |
 | `max_queue_wait` | int | 300 | Max seconds to wait for the job's turn on the device, for each execution. See [Order of jobs](#order-of-jobs) |
+| `adapter_options` | object | {} | [Adapter options](../real/adapter-options.md) for this request, on top of the device's own |
 | `username` | string | null | Override credentials |
 | `password` | string | null | Override credentials |
 

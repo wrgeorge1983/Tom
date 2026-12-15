@@ -17,10 +17,6 @@ Reliability of the path that touches devices.
     against a simulated device only; confirm it against one of the affected
     ASAs.
 - Adapter options: remaining work
-  - Per-request overrides on the device endpoints. Options come from
-    inventory only, except on the raw endpoints.
-  - Check inventory options when inventory loads, so an invalid entry is
-    reported before a job is requested for that device
   - Netmiko's limit for a command's output is 10 seconds unless
     `read_timeout_override` is set, whatever `timeout` the request asks for.
     Decide whether the request timeout should raise it.

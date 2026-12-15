@@ -1,6 +1,6 @@
 import logging
 from dataclasses import dataclass
-from typing import List, Optional, Union
+from typing import Any, List, Optional, Union
 
 import saq
 from fastapi import APIRouter, Depends
@@ -15,7 +15,7 @@ from tom_shared.models.models import (
     NetmikoSendConfigModel,
     ScrapliSendConfigModel,
 )
-from tom_controller.api.helpers import describe_validation_error, enqueue_job
+from tom_controller.api.helpers import enqueue_job
 from tom_controller.api.inventory import get_inventory_store
 from tom_controller.api.models import (
     JobResponse,
@@ -28,9 +28,11 @@ from tom_controller.exceptions import (
     TomJobEnqueueError,
     TomNotFoundException,
     TomException,
+    TomValidationException,
 )
 from tom_controller.inventory.inventory import InventoryStore, DeviceConfig
 from tom_controller.parsing import parse_output
+from tom_controller.validation import adapter_options_problem, describe_validation_error
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +107,23 @@ class ConfigJobExecutionParams:
     timeout: int
     retries: int = 3
     max_queue_wait: int = 300
+
+
+def _with_request_options(
+    device_config: DeviceConfig, options: dict[str, Any]
+) -> DeviceConfig:
+    """The device's configuration with a request's adapter options applied.
+
+    The request's options are checked on their own, so that an error says
+    whether the request or the inventory is at fault.
+    """
+    if not options:
+        return device_config
+    if problem := adapter_options_problem(device_config.adapter, options):
+        raise TomValidationException(f"Invalid request: {problem}")
+    return device_config.model_copy(
+        update={"adapter_options": {**device_config.adapter_options, **options}}
+    )
 
 
 async def _execute_device_job(
@@ -310,6 +329,13 @@ async def send_inventory_command(
             TomNotFoundException,
         )
 
+    try:
+        device_config = _with_request_options(device_config, body.adapter_options)
+    except TomValidationException as e:
+        return _raise_or_plain(
+            str(e), 400, body.raw_output, TomValidationException
+        )
+
     # Build credential
     if body.username is not None and body.password is not None:
         credential: Union[StoredCredential, InlineSSHCredential] = InlineSSHCredential(
@@ -458,6 +484,13 @@ async def send_inventory_commands(
             TomNotFoundException,
         )
 
+    try:
+        device_config = _with_request_options(device_config, body.adapter_options)
+    except TomValidationException as e:
+        return _raise_or_plain(
+            str(e), 400, body.raw_output, TomValidationException
+        )
+
     # Build credential
     if body.username is not None and body.password is not None:
         credential: Union[StoredCredential, InlineSSHCredential] = InlineSSHCredential(
@@ -552,6 +585,8 @@ async def send_inventory_configs(
     device_config = inventory_store.get_device_config(device_name)
     if device_config is None:
         raise TomNotFoundException(f"Device '{device_name}' not found in inventory")
+
+    device_config = _with_request_options(device_config, body.adapter_options)
 
     # Build credential
     if body.username is not None and body.password is not None:
