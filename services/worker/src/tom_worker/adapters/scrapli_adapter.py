@@ -77,7 +77,13 @@ class ScrapliAsyncAdapter:
         if self.connection is not None:
             try:
                 await self.connection.open()
-            except ScrapliAuthenticationFailed as e:
+            except BaseException as e:
+                # Scrapli leaves the session open if it fails, or is cancelled,
+                # between logging in and reaching a usable prompt.
+                self.connection.transport.close()
+
+                if not isinstance(e, ScrapliAuthenticationFailed):
+                    raise
                 # Scrapli reports a connection timeout as an authentication
                 # failure. A timeout can be retried; rejected credentials cannot.
                 if isinstance(e.__cause__, asyncio.TimeoutError):

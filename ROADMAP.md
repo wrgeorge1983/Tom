@@ -51,9 +51,6 @@ Reliability of the path that touches devices.
   - Waiting inside the job was rejected, because each waiting job would hold a
     worker slot. So was a queue per device, because SAQ workers serve one
     fixed queue.
-- A Netmiko job that times out while connecting
-  - The job gives up the device, but the connection attempt carries on in its
-    thread. If it succeeds, nothing closes the session.
 
 ## Next
 

@@ -31,6 +31,9 @@ class NetmikoAdapter:
         self.credential = credential
         self.options = options or NetmikoAdapterOptions()
         self.connection: Optional[BaseConnection] = None
+        # The connection while it is being opened, for _abandon() to reach.
+        self._opening: Optional[BaseConnection] = None
+        self._abandoned = False
 
     def _connect(self):
         if self.credential is None:
@@ -40,23 +43,69 @@ class NetmikoAdapter:
         if self.options.password_as_secret:
             connection_args["secret"] = self.credential.password
 
+        self._opening = ConnectHandler(
+            host=self.host,
+            username=self.credential.username,
+            password=self.credential.password,
+            device_type=self.device_type,
+            port=self.port,
+            auto_connect=False,
+            **connection_args,
+        )
+        if self._abandoned:
+            return
+
         try:
-            self.connection = ConnectHandler(
-                host=self.host,
-                username=self.credential.username,
-                password=self.credential.password,
-                device_type=self.device_type,
-                port=self.port,
-                **connection_args,
-            )
+            self._opening._open()
         except NetmikoAuthenticationException as e:
             # Wrap authentication exceptions so they won't be retried
             raise AuthenticationException(
                 f"Authentication failed for {self.host}:{self.port} - {str(e)}"
             ) from e
 
+        self.connection = self._opening
+        if self._abandoned:
+            self._close()
+
     async def connect(self):
-        return await asyncio.to_thread(self._connect)
+        """Open the connection.
+
+        If this is cancelled, no session is open on the device by the time it
+        raises, and none is opened later.
+        """
+        attempt = asyncio.create_task(asyncio.to_thread(self._connect))
+        try:
+            # Unlike awaiting the attempt, this does not cancel it. Cancelling
+            # would lose track of the thread without stopping it.
+            await asyncio.wait([attempt])
+        except asyncio.CancelledError:
+            # Nobody else will look at how the attempt ended.
+            attempt.add_done_callback(lambda a: a.cancelled() or a.exception())
+            await self._abandon(attempt)
+            raise
+        await attempt
+
+    async def _abandon(self, attempt: asyncio.Task) -> None:
+        """End a connection attempt that is running in a thread.
+
+        Closing the SSH transport makes the attempt fail. There is no transport
+        until TCP has connected, which Netmiko's conn_timeout limits, and never
+        one for telnet. In those cases this waits for the attempt to end.
+        """
+        self._abandoned = True
+        while not attempt.done():
+            if self._opening is None:
+                # Not started. _connect() will see the flag and stop.
+                return
+            client = getattr(self._opening, "remote_conn_pre", None)
+            transport = client.get_transport() if client is not None else None
+            if transport is not None and transport.is_active():
+                transport.close()
+                return
+            await asyncio.wait([attempt], timeout=0.1)
+
+        # The attempt succeeded just before it was abandoned.
+        await self.close()
 
     def _close(self):
         if self.connection is not None:
