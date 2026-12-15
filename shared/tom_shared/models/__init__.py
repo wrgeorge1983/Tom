@@ -12,4 +12,5 @@ from .models import (
     NetmikoAdapterOptions,
     ScrapliAdapterOptions,
     ADAPTER_OPTIONS_MODELS,
+    device_label,
 )

@@ -1,9 +1,6 @@
 """Adapter options, from inventory and requests through to the queued job."""
 
-import json
 import logging
-import os
-import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -135,44 +132,26 @@ class TestInventoryOptionsInJobs:
             await _execute_config_device_job(params, "router1")
 
 
-@pytest.fixture
-async def queue():
-    url = os.environ.get("TOM_TEST_REDIS_URL")
-    if not url:
-        pytest.skip("TOM_TEST_REDIS_URL is not set")
-    q = saq.Queue.from_url(url, name=f"test-{uuid.uuid4().hex[:12]}")
-    await q.connect()
-    yield q
-    await q.disconnect()
-
-
-async def queued_job_arguments(queue: saq.Queue) -> dict:
-    """The arguments of the only job on the queue, as the worker will read them."""
-    info = await queue.info(jobs=True)
-    (job,) = info["jobs"]
-    return json.loads(job["kwargs"]["json"])
-
-
 @pytest.mark.integration
 class TestOptionsReachTheQueue:
-    async def test_command_job_carries_inventory_options(self, queue):
+    async def test_command_job_carries_inventory_options(self, queue, queued_job_arguments):
         params = command_job(queue, device(conn_timeout=20, password_as_secret=True))
 
         await _execute_device_job(params, "router1", raw_output=False)
 
-        arguments = await queued_job_arguments(queue)
+        arguments = await queued_job_arguments()
         assert arguments["adapter_options"]["conn_timeout"] == 20.0
         assert arguments["adapter_options"]["password_as_secret"] is True
 
-    async def test_config_job_carries_inventory_options(self, queue):
+    async def test_config_job_carries_inventory_options(self, queue, queued_job_arguments):
         params = config_job(queue, device("scrapli", timeout_ops=45))
 
         await _execute_config_device_job(params, "router1")
 
-        arguments = await queued_job_arguments(queue)
+        arguments = await queued_job_arguments()
         assert arguments["adapter_options"]["timeout_ops"] == 45.0
 
-    async def test_raw_request_carries_its_options(self, queue):
+    async def test_raw_request_carries_its_options(self, queue, queued_job_arguments):
         app = FastAPI()
         app.state.queue = queue
         body = RawCommandRequest(
@@ -185,7 +164,7 @@ class TestOptionsReachTheQueue:
 
         await send_netmiko_command(Request({"type": "http", "app": app}), body)
 
-        arguments = await queued_job_arguments(queue)
+        arguments = await queued_job_arguments()
         assert arguments["adapter_options"]["read_timeout_override"] == 60.0
 
 

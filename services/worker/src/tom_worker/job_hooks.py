@@ -1,0 +1,109 @@
+"""SAQ hooks that run around every job: log lines and statistics."""
+
+import logging
+import time
+
+import saq
+import saq.types
+
+from tom_worker.job_info import format_age, job_age, job_info
+from tom_worker.monitoring import record_job_stats
+from tom_worker.retry_handler import RETRY_STATE_KEY
+
+logger = logging.getLogger(__name__)
+
+
+async def before_job_process(ctx: saq.types.Context):
+    """Record job start time for duration tracking."""
+    job = ctx.get("job")
+    worker_id = ctx.get("worker_id", "unknown")
+
+    ctx["job_start_time"] = time.time()
+
+    if job is None:
+        logger.info(f"Worker {worker_id}: Starting job unknown")
+        return
+
+    info = job_info(job)
+    logger.info(
+        f"Worker {worker_id}: Starting job {job.id} "
+        f"[{job.function}] for device {info.label} "
+        f"(dequeue {job.attempts}, {format_age(job_age(job))}, "
+        f"commands: {len(info.commands)})"
+    )
+
+
+async def after_job_process(ctx: saq.types.Context):
+    """Record job stats after processing."""
+    job = ctx["job"]
+    worker_id = ctx["worker_id"]
+    monitoring_redis = ctx["monitoring_redis"]
+
+    info = job_info(job)
+    device = info.label
+    command = ", ".join(info.commands[:3]) or None
+
+    error = str(job.error) if job.error else None
+    requeued = job.status == saq.Status.QUEUED
+
+    if requeued and error == "cancelled":
+        # A poll that found the device busy, or a cancellation at worker
+        # shutdown. Neither is an outcome of running the job.
+        logger.debug(
+            f"Worker {worker_id}: Requeued job {job.id} "
+            f"for device {device} (dequeue {job.attempts})"
+        )
+        return
+
+    status = "success" if job.status == saq.Status.COMPLETE else "failed"
+
+    duration = None
+    if "job_start_time" in ctx:
+        duration = time.time() - ctx["job_start_time"]
+
+    retry_state = job.meta.get(RETRY_STATE_KEY, {})
+    progress = (
+        f"execution {retry_state.get('executions', '?')}"
+        f"/{retry_state.get('budget', '?')}, dequeue {job.attempts}, "
+        f"{format_age(job_age(job))}"
+    )
+
+    if status == "success":
+        logger.info(
+            f"Worker {worker_id}: Completed job {job.id} "
+            f"for device {device} in {duration:.2f}s ({progress})"
+        )
+    else:
+        # The last line of the error usually has the actual exception
+        error_summary = "Unknown error"
+        if error:
+            error_lines = error.strip().split("\n")
+            if error_lines:
+                error_summary = error_lines[-1][:200]
+
+        if requeued:
+            logger.warning(
+                f"Worker {worker_id}: Execution failed for job {job.id} "
+                f"for device {device} after {duration:.2f}s ({progress}), "
+                f"retrying in {job.retry_delay:.1f}s: {error_summary}"
+            )
+        else:
+            logger.error(
+                f"Worker {worker_id}: FAILED job {job.id} "
+                f"for device {device} after {duration:.2f}s ({progress}): "
+                f"{error_summary}"
+            )
+
+    # Record stats
+    await record_job_stats(
+        monitoring_redis,
+        worker_id,
+        info.host,
+        status,
+        error=error,
+        duration=duration,
+        job_id=job.id,
+        credential_id=info.credential_id,
+        command=command,
+        attempts=job.attempts,
+    )

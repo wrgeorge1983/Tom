@@ -18,9 +18,9 @@ from tom_worker.jobs import (
     send_configs_netmiko,
     send_configs_scrapli,
 )
+from tom_worker.job_hooks import after_job_process, before_job_process
 from tom_worker.monitoring import heartbeat_task
 from tom_worker.Plugins.base import CredentialPluginManager
-from tom_worker.retry_handler import RETRY_STATE_KEY
 from .config import settings
 
 # Configure logging before creating the queue
@@ -99,132 +99,6 @@ async def main():
         ctx["settings"] = settings
         ctx["worker_id"] = worker_id
         ctx["monitoring_redis"] = monitoring_redis
-
-    async def before_job_process(ctx: saq.types.Context):
-        """Record job start time for duration tracking."""
-        import time
-        import json
-
-        job = ctx.get("job")
-        worker_id = ctx.get("worker_id", "unknown")
-
-        ctx["job_start_time"] = time.time()
-
-        # Extract job info for logging
-        device = "unknown"
-        commands = []
-        if job and job.kwargs and "json" in job.kwargs:
-            try:
-                data = json.loads(job.kwargs["json"])
-                device = data.get("host", "unknown")
-                commands = data.get("commands", [])
-            except Exception:
-                pass
-
-        logger.info(
-            f"Worker {worker_id}: Starting job {job.id if job else 'unknown'} "
-            f"[{job.function if job else 'unknown'}] for device {device} "
-            f"(attempt {job.attempts if job else '?'}, "
-            f"commands: {len(commands)})"
-        )
-
-    async def after_job_process(ctx: saq.types.Context):
-        """Record job stats after processing."""
-        from tom_worker.monitoring import record_job_stats
-        import time
-
-        job = ctx["job"]
-        worker_id = ctx["worker_id"]
-        monitoring_redis = ctx["monitoring_redis"]
-
-        # Extract device from job kwargs if available
-        device = "unknown"
-        credential_id = None
-        command = None
-
-        # Try to extract info from job kwargs
-        if job.kwargs and "json" in job.kwargs:
-            try:
-                import json
-
-                data = json.loads(job.kwargs["json"])
-                device = data.get("host", "unknown")
-                credential_id = data.get("credential_id")
-                commands = data.get("commands", [])
-                if commands:
-                    command = ", ".join(commands[:3])  # First 3 commands
-                logger.debug(
-                    f"Extracted from job: device={device}, commands={commands[:3] if commands else 'none'}"
-                )
-            except Exception as e:
-                logger.debug(f"Failed to extract job info: {e}")
-                pass  # Fallback to defaults
-        else:
-            logger.debug(f"No json in job.kwargs: {job.kwargs}")
-
-        error = str(job.error) if job.error else None
-        requeued = job.status == saq.Status.QUEUED
-
-        if requeued and error == "cancelled":
-            # A poll that found the device busy, or a cancellation at worker
-            # shutdown. Neither is an outcome of running the job.
-            logger.debug(
-                f"Worker {worker_id}: Requeued job {job.id} "
-                f"for device {device} (dequeue {job.attempts})"
-            )
-            return
-
-        status = "success" if job.status == saq.Status.COMPLETE else "failed"
-
-        duration = None
-        if "job_start_time" in ctx:
-            duration = time.time() - ctx["job_start_time"]
-
-        retry_state = job.meta.get(RETRY_STATE_KEY, {})
-        progress = (
-            f"execution {retry_state.get('executions', '?')}"
-            f"/{retry_state.get('budget', '?')}, dequeue {job.attempts}"
-        )
-
-        if status == "success":
-            logger.info(
-                f"Worker {worker_id}: Completed job {job.id} "
-                f"for device {device} in {duration:.2f}s ({progress})"
-            )
-        else:
-            # The last line of the error usually has the actual exception
-            error_summary = "Unknown error"
-            if error:
-                error_lines = error.strip().split("\n")
-                if error_lines:
-                    error_summary = error_lines[-1][:200]
-
-            if requeued:
-                logger.warning(
-                    f"Worker {worker_id}: Execution failed for job {job.id} "
-                    f"for device {device} after {duration:.2f}s ({progress}), "
-                    f"retrying in {job.retry_delay:.1f}s: {error_summary}"
-                )
-            else:
-                logger.error(
-                    f"Worker {worker_id}: FAILED job {job.id} "
-                    f"for device {device} after {duration:.2f}s ({progress}): "
-                    f"{error_summary}"
-                )
-
-        # Record stats
-        await record_job_stats(
-            monitoring_redis,
-            worker_id,
-            device,
-            status,
-            error=error,
-            duration=duration,
-            job_id=job.id,
-            credential_id=credential_id,
-            command=command,
-            attempts=job.attempts,
-        )
 
     worker = saq.Worker(
         queue,
