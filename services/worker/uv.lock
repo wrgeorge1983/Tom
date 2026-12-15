@@ -755,7 +755,7 @@ requires-dist = [
 
 [[package]]
 name = "tom-worker"
-version = "1.4.16"
+version = "1.4.17"
 source = { editable = "." }
 dependencies = [
     { name = "asyncssh" },
