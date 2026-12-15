@@ -11,7 +11,8 @@ import saq
 
 from tom_shared.models import NetmikoSendCommandModel, StoredCredential
 from tom_worker.job_hooks import after_job_process, before_job_process
-from tom_worker.semaphore import device_lease
+from tom_worker.retry_handler import RetryHandler
+from tom_worker.semaphore import DeviceSemaphore, device_lease
 
 pytestmark = pytest.mark.integration
 
@@ -90,7 +91,7 @@ async def test_completed_job_lines_name_the_device_and_the_job_age(
     assert re.fullmatch(
         re.escape(
             f"Worker worker-test: Starting job {job.id} [reachable] "
-            f"for device {LABEL} (dequeue 1, age "
+            f"for device {LABEL} (execution 1/3, dequeue 1, age "
         )
         + r"\d+s, commands: 1\)",
         start,
@@ -118,6 +119,29 @@ async def test_failed_job_lines_show_each_execution_and_the_final_failure(
     assert retried[0].endswith("ConnectionError: TCP connection to device failed")
     assert len(failed) == 1
     assert "(execution 2/2, dequeue 2, age " in failed[0]
+
+
+async def test_a_job_waiting_for_its_device_logs_one_start(
+    queue, redis_client, caplog, monkeypatch
+):
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(RetryHandler, "GATING_RETRY_INTERVAL", 0.1)
+    semaphore = DeviceSemaphore(redis_client, "192.0.2.10:22")
+    assert await semaphore.acquire_lease("another-job")
+
+    async def free_the_device():
+        await asyncio.sleep(3)
+        await semaphore.release_lease("another-job")
+
+    release = asyncio.create_task(free_the_device())
+    job = await run_job(queue, redis_client, "reachable", retries=3)
+    await release
+
+    assert job.status == saq.Status.COMPLETE
+    assert job.attempts > 2
+    starts = [line for line in hook_lines(caplog) if "Starting job" in line]
+    assert len(starts) == 1
+    assert f"(execution 1/3, dequeue {job.attempts}, age " in starts[0]
 
 
 async def test_statistics_are_recorded_under_the_device_address(queue, redis_client):

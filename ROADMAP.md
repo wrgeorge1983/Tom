@@ -36,17 +36,24 @@ Reliability of the path that touches devices.
     summary line at WARNING, traceback at DEBUG.
   - SAQ's own INFO lines (`Processing`, `Retrying`, `Finished`) repeat what
     Tom logs for each job. Candidate: SAQ logger at WARNING by default.
-  - `Starting job` is logged at INFO on every poll of a busy device, every two
-    seconds for each waiting job.
   - `paramiko.transport` logs at INFO for every connection.
   - Health check and metrics scrape requests each write an access-log line.
   - Authentication writes an INFO line for every request (`Auth check`), and
     three more when the request carries a JWT.
-- Device-busy polling, to talk through
-  - A job waiting for a busy device is re-queued every two seconds. Each poll
-    is a dequeue, with its own log lines and Redis writes, and jobs are not
-    served in arrival order.
-  - Alternatives: wait for the lease inside the job, or queue per device.
+- Device order: run the jobs for one device in the order they were accepted
+  - A job waiting for a busy device is re-queued every two seconds, and
+    whichever job polls first after the release gets the device. Two
+    configuration pushes sent without waiting can be applied out of order.
+  - Intended design: a waiting list per device in arrival order, with the
+    release handing the lease to the next job. Polling stays as the fallback.
+    The hard part is a waiting job that dies before its turn.
+  - Decide whether a job that is retried keeps its place
+  - Waiting inside the job was rejected, because each waiting job would hold a
+    worker slot. So was a queue per device, because SAQ workers serve one
+    fixed queue.
+- A Netmiko job that times out while connecting
+  - The job gives up the device, but the connection attempt carries on in its
+    thread. If it succeeds, nothing closes the session.
 
 ## Next
 
