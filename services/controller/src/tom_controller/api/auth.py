@@ -7,7 +7,13 @@ from starlette.requests import Request
 from tom_controller.auth import JWTValidator
 from tom_controller.config import settings as app_settings
 
-from tom_controller.exceptions import TomAuthException, JWTValidationError, TomAuthorizationException, TomException
+from tom_controller.exceptions import (
+    JWTValidationError,
+    MissingCredentialsException,
+    TomAuthException,
+    TomAuthorizationException,
+    TomException,
+)
 
 
 class AuthResponse(TypedDict):
@@ -17,12 +23,20 @@ class AuthResponse(TypedDict):
     claims: Optional[Dict[str, Any]]
 
 
+def _quoted(headers: list[str]) -> str:
+    return ", ".join(f"'{header}'" for header in headers)
+
+
 def api_key_auth(request: Request) -> AuthResponse:
     valid_headers = request.app.state.settings.api_key_headers
     valid_api_keys = request.app.state.settings.api_key_users
 
+    presented_headers = []
     for header in valid_headers:
         api_key = request.headers.get(header)
+        if api_key is None:
+            continue
+        presented_headers.append(header)
         if api_key in valid_api_keys:
             return {
                 "method": "api_key",
@@ -31,10 +45,13 @@ def api_key_auth(request: Request) -> AuthResponse:
                 "claims": None,
             }
 
-    header_keys = ", ".join(f"'{header}'" for header in valid_headers)
+    if presented_headers:
+        raise TomAuthException(
+            f"API key not accepted. Sent in header: {_quoted(presented_headers)}"
+        )
 
-    raise TomAuthException(
-        f"Missing or invalid API key. Requires one of these headers: {header_keys}"
+    raise MissingCredentialsException(
+        f"No API key provided. Send one in a header: {_quoted(valid_headers)}"
     )
 
 
@@ -136,8 +153,14 @@ async def _jwt_auth(token: str, providers: list[JWTValidator]) -> AuthResponse:
 async def jwt_auth(request: Request) -> AuthResponse:
     """Validate JWT from Authorization header."""
     auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
-        raise TomAuthException("Missing or invalid Bearer token")
+    if not auth_header:
+        raise MissingCredentialsException(
+            "No Bearer token provided. Send one in the 'Authorization' header."
+        )
+    if not auth_header.startswith("Bearer "):
+        raise TomAuthException(
+            "The 'Authorization' header does not hold a Bearer token"
+        )
 
     token = auth_header[7:]  # Remove "Bearer " prefix
 
@@ -177,13 +200,31 @@ async def do_auth(request: Request) -> AuthResponse:
         try:
             return api_key_auth(request)
 
-        except TomAuthException:
+        except MissingCredentialsException:
             if settings.auth_mode == "api_key":
                 raise
-            # Continue to JWT check in hybrid mode
+            # No API key was sent. Continue to the JWT check in hybrid mode.
+
+        except TomAuthException:
+            # An API key was sent and rejected. In hybrid mode a Bearer token
+            # can still authenticate the request; without one, the rejected
+            # key is the failure to report.
+            if settings.auth_mode == "api_key" or not request.headers.get(
+                "Authorization"
+            ):
+                raise
 
     # Try JWT auth
     if settings.auth_mode in ["jwt", "hybrid"]:
-        return await jwt_auth(request)
+        try:
+            return await jwt_auth(request)
+        except MissingCredentialsException:
+            if settings.auth_mode == "jwt":
+                raise
+            raise MissingCredentialsException(
+                "No credentials provided. Send an API key in a header: "
+                f"{_quoted(settings.api_key_headers)}, or a Bearer token in "
+                "the 'Authorization' header."
+            )
 
     raise TomException(f"Unknown auth mode {settings.auth_mode}")

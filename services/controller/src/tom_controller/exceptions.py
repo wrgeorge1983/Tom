@@ -13,6 +13,12 @@ class TomAuthException(TomException):
     pass
 
 
+class MissingCredentialsException(TomAuthException):
+    """The request carried no credentials of the kind being checked (401)."""
+
+    pass
+
+
 class TomAuthorizationException(TomException):
     """Authorization errors (403) - authenticated but not permitted."""
 
