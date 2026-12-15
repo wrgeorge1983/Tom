@@ -44,8 +44,6 @@ async def run_job(queue, redis_client, function: str, retries: int) -> saq.Job:
         credential=StoredCredential(credential_id="lab"),
     )
 
-    # See test_job_lifecycle: take the sweep lock before the worker starts.
-    await queue.sweep()
     worker = saq.Worker(
         queue,
         functions=[("reachable", reachable), ("unreachable", unreachable)],

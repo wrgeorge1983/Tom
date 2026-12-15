@@ -21,6 +21,7 @@ from tom_worker.jobs import (
 from tom_worker.job_hooks import after_job_process, before_job_process
 from tom_worker.monitoring import heartbeat_task
 from tom_worker.Plugins.base import CredentialPluginManager
+from tom_worker.queue import TomQueue
 from .config import settings
 
 # Configure logging before creating the queue
@@ -36,7 +37,7 @@ logger = logging.getLogger(__name__)
 saq_logger = logging.getLogger("saq")
 saq_logger.setLevel(settings.log_level)
 
-queue = saq.Queue.from_url(settings.redis_url)
+queue = TomQueue.from_url(settings.redis_url)
 
 
 async def main():

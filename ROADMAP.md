@@ -11,21 +11,6 @@ Completed work is recorded in the release tags and git history.
 
 Reliability of the path that touches devices.
 
-- Jobs aborted by SAQ's sweep
-  - SAQ's periodic sweep aborts any job in the active list whose stored status
-    is not yet `ACTIVE`, and every job is in that state for a moment after each
-    dequeue
-  - Seen as healthy jobs ending `aborted` with the error `swept`
-  - Device-busy polling multiplies the dequeues, and with them the exposure
-  - Not fixed as of SAQ 0.26.5. Upstream has declined to change the Redis
-    queue (tobymao/saq issues 277, 310 and 315) and leaves a grace window to
-    the client. A further fix is proposed in pull request 329.
-  - Reading SAQ's sweep, a swept job that still has retries is re-queued by
-    the sweep itself, so it can also run a second time. Not reproduced in Tom.
-  - Options: a queue subclass whose sweep leaves a job alone until it has seen
-    it not yet active on two consecutive sweeps; a longer sweep interval,
-    which lowers the rate without removing the race; fewer dequeues, through
-    the device-busy polling change below
 - Cisco ASA sessions that start at an already-privileged prompt
   - These fail with `Unable to enter enable mode`
   - `password_as_secret` in adapter options is the intended fix. It is tested
@@ -113,3 +98,8 @@ Not planned. Listed so the decision is visible.
 - The worker's signal handler calls the async `worker.stop()` without awaiting
   it, and SAQ replaces the handler when it starts. Remove it or make it work.
 - Type-check errors in the worker, mostly item access on SAQ's context
+- `TomQueue` carries its own version of SAQ's Redis sweep, so that a job being
+  started is not taken for an abandoned one. Compare it with
+  `RedisQueue.sweep` when upgrading SAQ. Remove it if SAQ closes the gap
+  itself (tobymao/saq pull request 329); a test in `test_sweep.py` fails when
+  that happens.
