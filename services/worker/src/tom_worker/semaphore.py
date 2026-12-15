@@ -163,7 +163,7 @@ async def device_lease(
         yield semaphore
     except PermanentException as e:
         job.retries = job.attempts
-        logger.error(f"Job {job_id}: Non-retryable error for {label}: {e}")
+        logger.debug(f"Job {job_id}: Non-retryable error for {label}: {e}")
         raise
     finally:
         renewal.cancel()

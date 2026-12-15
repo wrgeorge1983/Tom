@@ -273,15 +273,15 @@ class JWTValidator:
         try:
             # Basic validation start log without PII by default
             if app_settings.permit_logging_user_details:
-                logger.info(f"Validating token (first 100 chars): {token[:100]}...")
+                logger.debug(f"Validating token (first 100 chars): {token[:100]}...")
 
             else:
-                logger.info("Validating token")
+                logger.debug("Validating token")
 
             # Get unverified claims to log what we're working with (may include PII)
             try:
                 unverified_claims = jwt.get_unverified_claims(token)
-                logger.info(
+                logger.debug(
                     f"Token unverified claims - iss: {unverified_claims.get('iss')}, aud: {unverified_claims.get('aud')}, exp: {unverified_claims.get('exp')}"
                 )
             except Exception as e:
@@ -404,11 +404,11 @@ class JWTValidator:
                 sub = claims.get("sub")
                 if isinstance(sub, str) and user_ident == sub and len(sub) >= 24:
                     display_user = f"sub:{sub[:8]}\u2026"
-                logger.info(
+                logger.debug(
                     f"Successfully validated JWT from {self.name} for user: {display_user}"
                 )
             else:
-                logger.info(f"Successfully validated JWT from {self.name}")
+                logger.debug(f"Successfully validated JWT from {self.name}")
             return claims
 
         except ExpiredSignatureError as e:

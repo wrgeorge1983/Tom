@@ -16,6 +16,7 @@ from tom_controller import api
 from tom_controller.Plugins.base import PluginManager
 from tom_shared.cache import CacheManager
 from tom_controller.config import Settings, settings
+from tom_controller.log_setup import configure_logging
 from tom_controller.exceptions import (
     TomException,
     TomAuthException,
@@ -39,11 +40,7 @@ def create_app():
 
     @asynccontextmanager
     async def lifespan(this_app: FastAPI):
-        logging.basicConfig(
-            level=settings.log_level,
-            format="%(asctime)s - %(levelname)s - %(message)s",
-            force=True,  # Override existing logging config
-        )
+        configure_logging(settings.log_level)
         logger = logging.getLogger(__name__)
 
         # Initialize plugin system

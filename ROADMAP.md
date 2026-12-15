@@ -20,17 +20,6 @@ Reliability of the path that touches devices.
   - Run both adapters against real network operating systems (containerlab or
     vrnetlab). The current tests use an in-process SSH server that behaves
     like a device CLI.
-- Logging: volume, to talk through before changing
-  - A failed connection writes the full traceback more than once: SAQ logs it,
-    and Tom logs lines derived from it. One busy deployment wrote about 90,000
-    lines a day, most of them tracebacks and access-log lines. Candidate: one
-    summary line at WARNING, traceback at DEBUG.
-  - SAQ's own INFO lines (`Processing`, `Retrying`, `Finished`) repeat what
-    Tom logs for each job. Candidate: SAQ logger at WARNING by default.
-  - `paramiko.transport` logs at INFO for every connection.
-  - Health check and metrics scrape requests each write an access-log line.
-  - Authentication writes an INFO line for every request (`Auth check`), and
-    three more when the request carries a JWT.
 
 ## Next
 

@@ -45,6 +45,30 @@ def log_job_start(ctx: saq.types.Context) -> None:
     )
 
 
+def failure_reason(ctx: saq.types.Context) -> str:
+    """Why an execution failed, in one line.
+
+    Library messages can run to many lines, with the cause near the top.
+    """
+    job = ctx["job"]
+    exception = ctx.get("exception")
+    if exception is None:
+        # Cancelled or swept, which SAQ records without an exception.
+        lines = (job.error or "Unknown error").strip().splitlines()
+        return lines[-1][:200]
+
+    name = type(exception).__name__
+    lines = [line.strip() for line in str(exception).splitlines() if line.strip()]
+    if not lines:
+        if isinstance(exception, TimeoutError):
+            return f"{name}: not finished within the job's timeout of {job.timeout}s"
+        return name
+    reason = lines[0]
+    if reason.endswith(":") and len(lines) > 1:
+        reason = f"{reason} {lines[1]}"
+    return f"{name}: {reason}"[:300]
+
+
 async def after_job_process(ctx: saq.types.Context):
     """Let the next job use the device, and record job stats."""
     job = ctx["job"]
@@ -84,24 +108,18 @@ async def after_job_process(ctx: saq.types.Context):
             f"for device {device} in {duration:.2f}s ({progress})"
         )
     else:
-        # The last line of the error usually has the actual exception
-        error_summary = "Unknown error"
-        if error:
-            error_lines = error.strip().split("\n")
-            if error_lines:
-                error_summary = error_lines[-1][:200]
-
+        reason = failure_reason(ctx)
         if requeued:
             logger.warning(
                 f"Worker {worker_id}: Execution failed for job {job.id} "
                 f"for device {device} after {duration:.2f}s ({progress}), "
-                f"retrying in {job.retry_delay:.1f}s: {error_summary}"
+                f"retrying in {job.retry_delay:.1f}s: {reason}"
             )
         else:
             logger.error(
                 f"Worker {worker_id}: FAILED job {job.id} "
                 f"for device {device} after {duration:.2f}s ({progress}): "
-                f"{error_summary}"
+                f"{reason}"
             )
 
     # Record stats
