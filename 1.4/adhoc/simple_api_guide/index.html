@@ -507,7 +507,7 @@
 <li><code>commands</code>: Array of strings or CommandSpec objects</li>
 <li><code>wait</code> (bool): Wait for job completion</li>
 <li><code>raw_output</code> (bool): Return plain text output (requires <code>wait=true</code>)</li>
-<li><code>timeout</code> (int): Timeout in seconds when wait=true</li>
+<li><code>timeout</code> (int): Seconds each attempt may spend on the device, including connecting. With <code>wait=true</code>, also how long the request waits for a result. Default: 10</li>
 <li><code>parse</code> (bool): Default parse setting for commands</li>
 <li><code>parser</code> ("textfsm" or "ttp"): Default parser</li>
 <li><code>include_raw</code> (bool): Default include raw with parsed</li>
@@ -541,7 +541,7 @@
 <ul>
 <li><code>config_lines</code> (required): List of configuration commands to apply</li>
 <li><code>wait</code> (bool): Wait for job completion</li>
-<li><code>timeout</code> (int): Timeout in seconds (default: 10)</li>
+<li><code>timeout</code> (int): Seconds each attempt may spend on the device, including connecting. With <code>wait=true</code>, also how long the request waits for a result. Default: 10</li>
 <li><code>retries</code> (int): Number of retries on transient failures (default: 3)</li>
 <li><code>max_queue_wait</code> (int): Max seconds to wait for device semaphore (default: 300)</li>
 <li><code>username</code>/<code>password</code>: Optional credential override</li>
@@ -587,7 +587,7 @@
 <p><strong>Optional fields:</strong>
 - <code>port</code> (default: 22): SSH port
 - <code>wait</code> (default: false): Wait for job completion
-- <code>timeout</code> (default: 10): Timeout in seconds
+- <code>timeout</code> (default: 10): Seconds each attempt may spend on the device, including connecting. With <code>wait=true</code>, also how long the request waits for a result.
 - <code>raw_output</code> (default: false): Return plain text output
 - <code>parse</code> (default: false): Parse output using TextFSM/TTP
 - <code>parser</code> (default: "textfsm"): Parser to use ("textfsm" or "ttp")

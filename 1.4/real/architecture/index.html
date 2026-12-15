@@ -291,7 +291,7 @@
     T -&gt;&gt; T: Parse output (if requested)
     T --&gt;&gt; C: Final response
 </div>
-<p><strong>Wait timeout:</strong> If the worker doesn't complete within the <code>timeout</code> period, the controller returns a 200 response with the <code>JobResponse</code> in its current state (e.g. <code>ACTIVE</code> or <code>QUEUED</code>). The job is still running -- the client can poll <code>GET /api/job/{job_id}</code> for the final result. This is distinct from an enqueue failure, which returns a 500 error.</p>
+<p><strong>Wait timeout:</strong> If the worker doesn't complete within the <code>timeout</code> period, the controller returns a 200 response with the <code>JobResponse</code> in its current state (e.g. <code>ACTIVE</code> or <code>QUEUED</code>). The job is still queued or running -- the client can poll <code>GET /api/job/{job_id}</code> for the final result. This is distinct from an enqueue failure, which returns a 500 error.</p>
 <h3 id="asynchronous-request-waitfalse">Asynchronous Request (wait=false)</h3>
 <p>When a client sends a command with <code>wait=false</code>, they get a job ID immediately and poll for results:</p>
 <div class="mermaid">sequenceDiagram

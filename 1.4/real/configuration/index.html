@@ -518,6 +518,9 @@ RESULT: VALID (with warnings)
 <li><strong>Unused plugin settings</strong> (e.g., YAML plugin settings when Vault is selected)</li>
 <li><strong>Missing required values</strong> for the selected plugin</li>
 </ul>
+<h2 id="logging">Logging</h2>
+<p>At <code>log_level: info</code>, the worker writes one line for how each execution of a job ended, with the cause if it failed. Tracebacks are logged only for errors that do not come from a device, the network or the request. Set <code>debug</code> to see every traceback and what Netmiko, Scrapli and the SSH libraries log.</p>
+<p>The controller leaves successful <code>/health</code> and <code>/api/metrics</code> requests out of its access log, and logs authentication only when it fails. With <code>permit_logging_user_details: true</code> it also logs the user of each request made with a JWT.</p>
 <h2 id="common-settings">Common Settings</h2>
 <h3 id="controller">Controller</h3>
 <pre><code class="language-yaml"># tom_controller_config.yaml

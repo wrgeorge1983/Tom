@@ -464,7 +464,7 @@
 | <code>command</code> | string | required | Command to execute |
 | <code>wait</code> | bool | false | Wait for job completion |
 | <code>raw_output</code> | bool | false | Return plain text output (requires wait=true) |
-| <code>timeout</code> | int | 10 | Timeout in seconds |
+| <code>timeout</code> | int | 10 | Seconds each attempt may spend on the device, including connecting. With <code>wait=true</code>, also how long the request waits for a result. See <a href="#timeouts">Timeouts</a> |
 | <code>use_cache</code> | bool | false | Enable caching for this request |
 | <code>cache_ttl</code> | int | null | Override default TTL in seconds |
 | <code>cache_refresh</code> | bool | false | Force refresh, bypassing cache |
@@ -472,6 +472,7 @@
 | <code>parser</code> | string | "textfsm" | Parser to use ("textfsm" or "ttp") |
 | <code>template</code> | string | null | Explicit template name for parsing |
 | <code>include_raw</code> | bool | false | Include raw output with parsed result |
+| <code>adapter_options</code> | object | {} | <a href="../../real/adapter-options/">Adapter options</a> for this request, on top of the device's own |
 | <code>username</code> | string | null | Override username (requires password) |
 | <code>password</code> | string | null | Override password (requires username) |</p>
 <p><strong>Returns:</strong>
@@ -529,7 +530,7 @@
 | <code>commands</code> | array | required | List of commands (strings or CommandSpec objects) |
 | <code>wait</code> | bool | false | Wait for job completion |
 | <code>raw_output</code> | bool | false | Return plain text output (requires wait=true) |
-| <code>timeout</code> | int | 10 | Timeout in seconds |
+| <code>timeout</code> | int | 10 | Seconds each attempt may spend on the device, including connecting. With <code>wait=true</code>, also how long the request waits for a result. See <a href="#timeouts">Timeouts</a> |
 | <code>parse</code> | bool | false | Default parse setting for commands |
 | <code>parser</code> | string | "textfsm" | Default parser to use |
 | <code>include_raw</code> | bool | false | Default include raw with parsed |
@@ -537,7 +538,8 @@
 | <code>cache_refresh</code> | bool | false | Force cache refresh |
 | <code>cache_ttl</code> | int | null | Cache TTL in seconds |
 | <code>retries</code> | int | 3 | Number of retries on transient failures |
-| <code>max_queue_wait</code> | int | 300 | Max seconds to wait for device semaphore |
+| <code>max_queue_wait</code> | int | 300 | Max seconds to wait for the job's turn on the device, for each execution. See <a href="#order-of-jobs">Order of jobs</a> |
+| <code>adapter_options</code> | object | {} | <a href="../../real/adapter-options/">Adapter options</a> for this request, on top of the device's own |
 | <code>username</code> | string | null | Override credentials |
 | <code>password</code> | string | null | Override credentials |</p>
 <p><strong>CommandSpec Fields (for advanced mode):</strong>
@@ -579,9 +581,10 @@
 |-----------|------|---------|-------------|
 | <code>config_lines</code> | array | required | List of configuration commands to apply |
 | <code>wait</code> | bool | false | Wait for job completion |
-| <code>timeout</code> | int | 10 | Timeout in seconds |
+| <code>timeout</code> | int | 10 | Seconds each attempt may spend on the device, including connecting. With <code>wait=true</code>, also how long the request waits for a result. See <a href="#timeouts">Timeouts</a> |
 | <code>retries</code> | int | 3 | Number of retries on transient failures |
-| <code>max_queue_wait</code> | int | 300 | Max seconds to wait for device semaphore |
+| <code>max_queue_wait</code> | int | 300 | Max seconds to wait for the job's turn on the device, for each execution. See <a href="#order-of-jobs">Order of jobs</a> |
+| <code>adapter_options</code> | object | {} | <a href="../../real/adapter-options/">Adapter options</a> for this request, on top of the device's own |
 | <code>username</code> | string | null | Override credentials |
 | <code>password</code> | string | null | Override credentials |</p>
 <p><strong>Returns:</strong> <code>JobResponse</code> object. When the job completes, the <code>result</code> field contains a <code>ConfigExecutionResult</code>:</p>
@@ -596,6 +599,18 @@
 }
 </code></pre>
 <p><strong>Error handling:</strong> Errors (connectivity issues, timeouts, authentication failures) are handled the same way as operational commands — the job moves to <code>FAILED</code> status with the error in the <code>error</code> field. CLI-level configuration errors (e.g. <code>% Invalid input</code>) are not currently detected; they will appear in the transcript.</p>
+<h4 id="timeouts">Timeouts</h4>
+<p><code>timeout</code> is the number of seconds each attempt may spend on the device, including connecting. An attempt that runs over is stopped, and retried if it has <code>retries</code> left, with the full <code>timeout</code> again. Waiting for other jobs on the same device does not count; <code>max_queue_wait</code> limits that.</p>
+<p>A single command may use all of it. The <a href="../../real/adapter-options/#command-timeouts">adapter options</a> <code>read_timeout_override</code> and <code>timeout_ops</code> set a separate limit for each command.</p>
+<p>With <code>wait=true</code>, <code>timeout</code> is also how long the request waits for a result, counted from when the request arrives. A job that had to wait for the device, or was retried, can still be running when the request returns. See <a href="#wait-timeout-behavior">Wait Timeout Behavior</a>.</p>
+<h4 id="order-of-jobs">Order of Jobs</h4>
+<p>Jobs for the same device (the same host and port) run one at a time, in the order Tom accepted them. If you send two configuration changes one after the other with <code>wait=false</code>, the second starts only after the first has finished.</p>
+<ul>
+<li>A job that fails and has retries left keeps its place, so later jobs wait until it succeeds or runs out of retries.</li>
+<li>A job that fails for good does not stop the jobs behind it.</li>
+<li>Results answered entirely from cache do not wait.</li>
+<li>A job that waits longer than <code>max_queue_wait</code> for its turn fails.</li>
+</ul>
 <h3 id="rawdirect-host-endpoints">Raw/Direct Host Endpoints</h3>
 <p>These endpoints bypass inventory lookup and connect directly to hosts.
 They support the same output modes, parsing, and caching options as the 
@@ -644,7 +659,7 @@ inventory-based endpoints.</p>
 | <code>command</code> | string | required | Command to execute |
 | <code>port</code> | int | 22 | SSH port |
 | <code>wait</code> | bool | false | Wait for job completion |
-| <code>timeout</code> | int | 10 | Timeout in seconds |
+| <code>timeout</code> | int | 10 | Seconds each attempt may spend on the device, including connecting. With <code>wait=true</code>, also how long the request waits for a result. See <a href="#timeouts">Timeouts</a> |
 | <code>raw_output</code> | bool | false | Return plain text output (requires wait=true) |
 | <code>parse</code> | bool | false | Parse output using TextFSM/TTP |
 | <code>parser</code> | string | "textfsm" | Parser to use ("textfsm" or "ttp") |

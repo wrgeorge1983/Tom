@@ -549,7 +549,7 @@ plugin_nautobot_default_driver: cisco_ios
 plugin_nautobot_adapter_options_field: tom_adapter_options
 </code></pre>
 <p>The field's value on a device is a JSON object:</p>
-<pre><code class="language-json">{&quot;conn_timeout&quot;: 30, &quot;read_timeout_override&quot;: 60}
+<pre><code class="language-json">{&quot;conn_timeout&quot;: 30, &quot;banner_timeout&quot;: 30}
 </code></pre>
 <p>From config context, which lets one definition cover every device of a platform or role:</p>
 <pre><code class="language-yaml">plugin_nautobot_adapter_options_source: config_context

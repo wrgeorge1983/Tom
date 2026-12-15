@@ -430,7 +430,7 @@
 <tr>
 <td><code>read_timeout_override</code></td>
 <td>seconds</td>
-<td>Time allowed for each command's output. Netmiko's default is 10.</td>
+<td>Time allowed for each command's output. Defaults to the request's <code>timeout</code>.</td>
 </tr>
 <tr>
 <td><code>global_delay_factor</code></td>
@@ -478,12 +478,12 @@
 <tr>
 <td><code>timeout_transport</code></td>
 <td>seconds</td>
-<td>Time allowed for SSH transport operations. Scrapli's default is 30.</td>
+<td>Time allowed for each read from the SSH connection. While commands run, defaults to the same limit as <code>timeout_ops</code>.</td>
 </tr>
 <tr>
 <td><code>timeout_ops</code></td>
 <td>seconds</td>
-<td>Time allowed for each command's output. Scrapli's default is 30.</td>
+<td>Time allowed for each command's output. Defaults to the request's <code>timeout</code>.</td>
 </tr>
 <tr>
 <td><code>kex_algs</code></td>
@@ -513,7 +513,9 @@
 </tbody>
 </table>
 <h2 id="command-timeouts">Command Timeouts</h2>
-<p>The <code>timeout</code> on an API request is how long the controller waits for the job. It does not change how long the adapter waits for a device to answer a command. A command that takes longer than the adapter's limit fails even when the request allows more time. For devices with slow commands, raise <code>read_timeout_override</code> (Netmiko) or <code>timeout_ops</code> (Scrapli).</p>
+<p>The <code>timeout</code> on an API request limits each attempt at the job, including connecting. By default a command may take all of it, so a device with slow commands needs only a longer <code>timeout</code>.</p>
+<p><code>read_timeout_override</code> (Netmiko) and <code>timeout_ops</code> (Scrapli) set a separate limit for each command. Use them to fail sooner than <code>timeout</code> when a device stops answering. They cannot extend <code>timeout</code>.</p>
+<p><code>read_timeout_override</code> also applies while Netmiko logs in. Some of its drivers wait for that limit to run out as a normal part of logging in, so a high value can make connecting slow.</p>
 <h2 id="enable-secret">Enable Secret</h2>
 <p>With <code>password_as_secret</code>, the worker gives the adapter the login password as the enable secret. Netmiko receives it as <code>secret</code>, and Scrapli as <code>auth_secondary</code>.</p>
 <p>Netmiko's <code>cisco_asa</code> driver behaves differently depending on whether it has a secret. Without one it runs <code>login</code> on every session. With one it checks the prompt first, and sends <code>enable</code> only when the session is not already privileged. Set <code>password_as_secret</code> for ASAs that place the user directly at a privileged prompt.</p>
@@ -544,17 +546,30 @@
 </tr>
 </tbody>
 </table>
+<p>The device endpoints (<code>send_command</code>, <code>send_commands</code> and <code>send_configs</code>) also take <code>adapter_options</code> in the request body. They are added to the device's inventory options for that request only, and replace the ones with the same name. Set an option to <code>null</code> to use the adapter's default instead of the inventory's value.</p>
+<pre><code class="language-json">{
+  &quot;command&quot;: &quot;show version&quot;,
+  &quot;wait&quot;: true,
+  &quot;timeout&quot;: 60,
+  &quot;adapter_options&quot;: {&quot;conn_timeout&quot;: 30}
+}
+</code></pre>
 <p>The raw endpoints (<code>/api/raw/send_netmiko_command</code> and <code>/api/raw/send_scrapli_command</code>) take <code>adapter_options</code> in the request body, since they do not use inventory.</p>
 <h2 id="examples">Examples</h2>
-<p>A device that is slow to accept connections and slow to answer:</p>
+<p>A device that is slow to accept connections and slow to show its SSH banner:</p>
 <pre><code class="language-yaml">adapter_options:
   conn_timeout: 30
-  read_timeout_override: 60
+  banner_timeout: 30
 </code></pre>
 <p>A device that only offers a legacy key exchange, reached through Scrapli:</p>
 <pre><code class="language-yaml">adapter_options:
   kex_algs:
     - diffie-hellman-group1-sha1
+</code></pre>
+<p>A device that only offers a CBC cipher, reached through Scrapli. Netmiko offers these ciphers by default:</p>
+<pre><code class="language-yaml">adapter_options:
+  encryption_algs:
+    - 3des-cbc
 </code></pre>
 <p>A device that advertises a key exchange algorithm it does not handle correctly, reached through Netmiko:</p>
 <pre><code class="language-yaml">adapter_options:
@@ -570,7 +585,13 @@
 <p>Options are checked when a job is created. A request for a device whose inventory entry has an invalid option fails with a message such as:</p>
 <pre><code class="language-text">Inventory entry for 'router1' is invalid: adapter_options.con_timeout: Extra inputs are not permitted
 </code></pre>
-<p>SolarWinds mappings are also checked when the controller starts. A raw request with an invalid option is rejected with a 400.</p>
+<p>An invalid option in a request is rejected with a 400.</p>
+<p>Inventory is also checked before any job needs it:</p>
+<ul>
+<li><strong>YAML:</strong> every entry is checked when the controller starts. Invalid ones are logged as errors, and the other devices keep working.</li>
+<li><strong>SolarWinds:</strong> mappings are checked when the controller starts, and an invalid one stops it.</li>
+<li><strong>Nautobot and NetBox:</strong> devices are checked whenever inventory is listed or exported, and invalid ones are logged as errors.</li>
+</ul>
 
 
 
