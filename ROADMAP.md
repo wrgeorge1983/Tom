@@ -33,10 +33,6 @@ Reliability of the path that touches devices.
 - Device health
   - Circuit breakers for devices that keep failing
   - Worker health monitoring
-- Failure reporting
-  - Make a wait timeout clearly distinguishable from a completed job for
-    simple clients
-  - Return a concise error summary alongside the full traceback
 
 ## Later
 

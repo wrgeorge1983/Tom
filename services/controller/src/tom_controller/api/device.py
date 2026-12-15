@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from fastapi.responses import PlainTextResponse
 from starlette.requests import Request
 
+from tom_shared.command_results import result_keys
 from tom_shared.models import NetmikoSendCommandModel, ScrapliSendCommandModel
 from tom_shared.models.models import (
     InlineSSHCredential,
@@ -15,9 +16,10 @@ from tom_shared.models.models import (
     NetmikoSendConfigModel,
     ScrapliSendConfigModel,
 )
-from tom_controller.api.helpers import enqueue_job
+from tom_controller.api.helpers import enqueue_job, plain_text_failure
 from tom_controller.api.inventory import get_inventory_store
 from tom_controller.api.models import (
+    DeviceOverrides,
     JobResponse,
     SendCommandRequest,
     SendCommandsRequest,
@@ -31,6 +33,7 @@ from tom_controller.exceptions import (
     TomValidationException,
 )
 from tom_controller.inventory.inventory import InventoryStore, DeviceConfig
+from tom_controller.inventory.lookup import find_device
 from tom_controller.parsing import parse_output
 from tom_controller.validation import adapter_options_problem, describe_validation_error
 
@@ -42,25 +45,6 @@ router = APIRouter(tags=["device"])
 # -----------------------------------------------------------------------------
 # Helper functions for response handling
 # -----------------------------------------------------------------------------
-
-
-def _extract_error_message(error: str | None) -> str:
-    """Extract a clean error message from a traceback string."""
-    if not error:
-        return "Command execution failed"
-    error_lines = error.strip().split("\n")
-    if error_lines:
-        return error_lines[-1]
-    return "Command execution failed"
-
-
-def _error_response(
-    message: str, status_code: int, raw_output: bool
-) -> Union[PlainTextResponse, None]:
-    """Return PlainTextResponse if raw_output mode, otherwise return None to signal raise."""
-    if raw_output:
-        return PlainTextResponse(content=message, status_code=status_code)
-    return None
 
 
 def _raise_or_plain(
@@ -107,6 +91,43 @@ class ConfigJobExecutionParams:
     timeout: int
     retries: int = 3
     max_queue_wait: int = 300
+
+
+async def _device_for_request(
+    inventory_store: InventoryStore, device_name: str, body: DeviceOverrides
+) -> DeviceConfig:
+    """The device's configuration from inventory, with what the request changes.
+
+    A request that says how to log in and which driver to use can name a host
+    that is not in inventory.
+    """
+    inline_login = body.username is not None and body.password is not None
+    reachable_without_inventory = body.adapter_driver is not None and (
+        body.credential_id is not None or inline_login
+    )
+
+    device_config = await find_device(
+        inventory_store, device_name, exact=reachable_without_inventory
+    )
+    if device_config is not None:
+        overrides = body.model_dump(
+            include=set(DeviceOverrides.model_fields), exclude_none=True
+        )
+        device_config = device_config.model_copy(update=overrides)
+    elif reachable_without_inventory:
+        device_config = DeviceConfig(
+            adapter=body.adapter or "netmiko",
+            adapter_driver=body.adapter_driver,
+            host=device_name,
+            credential_id=body.credential_id or "",
+        )
+    else:
+        raise TomNotFoundException(
+            f"Device '{device_name}' not found in inventory. To connect to a host "
+            "that is not in it, send adapter_driver and credential_id."
+        )
+
+    return _with_request_options(device_config, body.adapter_options)
 
 
 def _with_request_options(
@@ -270,14 +291,10 @@ def _format_raw_output_multi(
     response: JobResponse, commands: List[str]
 ) -> PlainTextResponse:
     """Format response as plain text for multiple commands."""
-    command_data = response.command_data
-    if command_data:
-        outputs = []
-        for cmd in commands:
-            output = command_data.get(cmd, "")
-            outputs.append(f"### {cmd} ###\n{output}")
-        return PlainTextResponse(content="\n\n".join(outputs))
-    return PlainTextResponse(content="")
+    outputs = zip(commands, response.output_in_order(commands))
+    return PlainTextResponse(
+        content="\n\n".join(f"### {cmd} ###\n{output}" for cmd, output in outputs)
+    )
 
 
 # -----------------------------------------------------------------------------
@@ -316,21 +333,17 @@ async def send_inventory_command(
     - 404: Device not found
     - 500: Failed to submit job to queue (infrastructure error)
     - 502: Device command execution failed
+    - 504: No result within the timeout. The job may still run.
     """
     logger.info(f"Device command request: {device_name} - {body.command[:50]}...")
 
     # Get device config
-    device_config = inventory_store.get_device_config(device_name)
-    if device_config is None:
-        return _raise_or_plain(
-            f"Device '{device_name}' not found in inventory",
-            404,
-            body.raw_output,
-            TomNotFoundException,
-        )
-
     try:
-        device_config = _with_request_options(device_config, body.adapter_options)
+        device_config = await _device_for_request(inventory_store, device_name, body)
+    except TomNotFoundException as e:
+        return _raise_or_plain(
+            str(e), 404, body.raw_output, TomNotFoundException
+        )
     except TomValidationException as e:
         return _raise_or_plain(
             str(e), 400, body.raw_output, TomValidationException
@@ -355,6 +368,7 @@ async def send_inventory_command(
         cache_ttl=body.cache_ttl,
         wait=body.wait,
         timeout=body.timeout,
+        retries=body.retries,
     )
 
     result = await _execute_device_job(params, device_name, body.raw_output)
@@ -369,15 +383,10 @@ async def send_inventory_command(
     if body.wait:
         _handle_job_completion_logging(response, device_name, "command")
 
-        # Check for failure in raw_output mode
-        if response.status == "FAILED" and body.raw_output:
-            return PlainTextResponse(
-                content=_extract_error_message(response.error),
-                status_code=502,
-            )
-
         # Raw output mode - return plain text
         if body.raw_output:
+            if failure := plain_text_failure(response):
+                return failure
             return _format_raw_output_single(response, body.command)
 
         # Parse mode - parse and wrap in JobResponse
@@ -427,6 +436,7 @@ async def send_inventory_commands(
     - 404: Device not found
     - 500: Failed to submit job to queue (infrastructure error)
     - 502: Device command execution failed
+    - 504: No result within the timeout. The job may still run.
 
     This endpoint supports both simple and advanced command execution:
 
@@ -475,17 +485,12 @@ async def send_inventory_commands(
         ```
     """
     # Get device config
-    device_config = inventory_store.get_device_config(device_name)
-    if device_config is None:
-        return _raise_or_plain(
-            f"Device '{device_name}' not found in inventory",
-            404,
-            body.raw_output,
-            TomNotFoundException,
-        )
-
     try:
-        device_config = _with_request_options(device_config, body.adapter_options)
+        device_config = await _device_for_request(inventory_store, device_name, body)
+    except TomNotFoundException as e:
+        return _raise_or_plain(
+            str(e), 404, body.raw_output, TomNotFoundException
+        )
     except TomValidationException as e:
         return _raise_or_plain(
             str(e), 400, body.raw_output, TomValidationException
@@ -502,7 +507,7 @@ async def send_inventory_commands(
     # Normalize commands
     normalized_commands = body.get_normalized_commands()
     command_strings = [cmd.command for cmd in normalized_commands]
-    command_specs_map = {cmd.command: cmd for cmd in normalized_commands}
+    command_specs_map = dict(zip(result_keys(command_strings), normalized_commands))
 
     # Execute job
     params = JobExecutionParams(
@@ -531,15 +536,10 @@ async def send_inventory_commands(
     if body.wait:
         _handle_job_completion_logging(response, device_name, "commands")
 
-        # Check for failure in raw_output mode
-        if response.status == "FAILED" and body.raw_output:
-            return PlainTextResponse(
-                content=_extract_error_message(response.error),
-                status_code=502,
-            )
-
         # Raw output mode - return concatenated plain text
         if body.raw_output:
+            if failure := plain_text_failure(response):
+                return failure
             return _format_raw_output_multi(response, command_strings)
 
         # Parse mode - parse requested commands and wrap in JobResponse
@@ -559,7 +559,7 @@ async def send_inventory_commands(
                                 raw_output=raw_output,
                                 settings=request.app.state.settings,
                                 device_type=device_config.adapter_driver,
-                                command=command_str,
+                                command=cmd_spec.command,
                                 template=cmd_spec.template,
                                 template_source=cmd_spec.template_source,
                                 include_raw=cmd_spec.include_raw or False,
@@ -582,11 +582,7 @@ async def send_inventory_configs(
 ) -> Union[JobResponse, PlainTextResponse]:
     """Send multiple configuration commands to a device."""
 
-    device_config = inventory_store.get_device_config(device_name)
-    if device_config is None:
-        raise TomNotFoundException(f"Device '{device_name}' not found in inventory")
-
-    device_config = _with_request_options(device_config, body.adapter_options)
+    device_config = await _device_for_request(inventory_store, device_name, body)
 
     # Build credential
     if body.username is not None and body.password is not None:
