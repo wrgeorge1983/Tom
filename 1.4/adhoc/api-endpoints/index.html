@@ -472,12 +472,43 @@
 | <code>parser</code> | string | "textfsm" | Parser to use ("textfsm" or "ttp") |
 | <code>template</code> | string | null | Explicit template name for parsing |
 | <code>include_raw</code> | bool | false | Include raw output with parsed result |
+| <code>retries</code> | int | 3 | Attempts in all, when a failure may be transient. 1 tries once |
 | <code>adapter_options</code> | object | {} | <a href="../../real/adapter-options/">Adapter options</a> for this request, on top of the device's own |
 | <code>username</code> | string | null | Override username (requires password) |
 | <code>password</code> | string | null | Override password (requires username) |</p>
 <p><strong>Returns:</strong>
 - Default: <code>JobResponse</code> object
 - With <code>raw_output=true</code>: Plain text device output</p>
+<h4 id="which-device">Which Device</h4>
+<p><code>{device_name}</code> is the device's name in inventory, in any case, or its address there.</p>
+<p>These fields on <code>send_command</code>, <code>send_commands</code> and <code>send_configs</code> replace what inventory says, for one request:</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>adapter</code></td>
+<td>string</td>
+<td>"netmiko" or "scrapli"</td>
+</tr>
+<tr>
+<td><code>adapter_driver</code></td>
+<td>string</td>
+<td>The adapter's driver, e.g. "cisco_ios"</td>
+</tr>
+<tr>
+<td><code>credential_id</code></td>
+<td>string</td>
+<td>Credential to log in with</td>
+</tr>
+</tbody>
+</table>
+<p>A request with <code>adapter_driver</code> and either <code>credential_id</code> or <code>username</code> and <code>password</code> can also name a host that is not in inventory. Tom connects to it on port 22, with Netmiko unless <code>adapter</code> says otherwise. Any other request for an unknown device is a 404.</p>
 <h4 id="multiple-commands">Multiple Commands</h4>
 <pre><code>POST /api/device/{device_name}/send_commands
 </code></pre>
@@ -537,11 +568,15 @@
 | <code>use_cache</code> | bool | true | Use cache for results |
 | <code>cache_refresh</code> | bool | false | Force cache refresh |
 | <code>cache_ttl</code> | int | null | Cache TTL in seconds |
-| <code>retries</code> | int | 3 | Number of retries on transient failures |
+| <code>retries</code> | int | 3 | Attempts in all, when a failure may be transient. 1 tries once |
 | <code>max_queue_wait</code> | int | 300 | Max seconds to wait for the job's turn on the device, for each execution. See <a href="#order-of-jobs">Order of jobs</a> |
 | <code>adapter_options</code> | object | {} | <a href="../../real/adapter-options/">Adapter options</a> for this request, on top of the device's own |
 | <code>username</code> | string | null | Override credentials |
 | <code>password</code> | string | null | Override credentials |</p>
+<p>The commands run in one session, in order. A command can change the prompt for the ones after it, such as <code>configure</code>. With Netmiko, a command that ends by asking for confirmation is finished at the question, and the next command is sent as the answer:</p>
+<pre><code class="language-json">{&quot;commands&quot;: [&quot;clear counters&quot;, &quot;y&quot;]}
+</code></pre>
+<p>A command listed more than once has its later outputs under <code>&lt;command&gt;_1</code>, <code>&lt;command&gt;_2</code> and so on.</p>
 <p><strong>CommandSpec Fields (for advanced mode):</strong>
 | Field | Type | Description |
 |-------|------|-------------|
@@ -582,7 +617,7 @@
 | <code>config_lines</code> | array | required | List of configuration commands to apply |
 | <code>wait</code> | bool | false | Wait for job completion |
 | <code>timeout</code> | int | 10 | Seconds each attempt may spend on the device, including connecting. With <code>wait=true</code>, also how long the request waits for a result. See <a href="#timeouts">Timeouts</a> |
-| <code>retries</code> | int | 3 | Number of retries on transient failures |
+| <code>retries</code> | int | 3 | Attempts in all, when a failure may be transient. 1 tries once |
 | <code>max_queue_wait</code> | int | 300 | Max seconds to wait for the job's turn on the device, for each execution. See <a href="#order-of-jobs">Order of jobs</a> |
 | <code>adapter_options</code> | object | {} | <a href="../../real/adapter-options/">Adapter options</a> for this request, on top of the device's own |
 | <code>username</code> | string | null | Override credentials |
@@ -1002,12 +1037,10 @@ inventory-based endpoints.</p>
 </table>
 <p><strong>Note:</strong> When using <code>raw_output=true</code>, errors return plain text with appropriate HTTP status codes instead of JSON.</p>
 <h3 id="wait-timeout-behavior">Wait Timeout Behavior</h3>
-<p>When <code>wait=true</code>, a 200 response may contain a <code>JobResponse</code> with a non-complete status (e.g. <code>ACTIVE</code>, <code>QUEUED</code>) if the wait timed out before the worker finished. This means:</p>
+<p>With <code>wait=true</code>, the wait can end before the worker finishes. The job was accepted, and may still complete. <code>GET /api/job/{job_id}</code> has its result then.</p>
 <ul>
-<li>The job <strong>was accepted</strong> and is still running (or queued). It may complete successfully after the timeout.</li>
-<li>The response is not an error -- the HTTP status is still 200.</li>
-<li>Callers should check the <code>status</code> field rather than assuming a 200 means the job completed.</li>
-<li>The <code>job_id</code> in the response can be used to poll <code>GET /api/job/{job_id}</code> for the final result.</li>
+<li>The JSON response is a 200 with a <code>status</code> that is not <code>COMPLETE</code>, such as <code>ACTIVE</code> or <code>QUEUED</code>. Check <code>status</code> rather than taking a 200 to mean there is output.</li>
+<li>With <code>raw_output=true</code> the response is a 504 that names the job.</li>
 </ul>
 <h2 id="data-types">Data Types</h2>
 <h3 id="jobresponse">JobResponse</h3>
@@ -1019,7 +1052,8 @@ inventory-based endpoints.</p>
     &quot;meta&quot;: {&quot;cache&quot;: {...}}
   },
   &quot;attempts&quot;: 1,
-  &quot;error&quot;: &quot;error message (when failed)&quot;
+  &quot;error&quot;: &quot;traceback (when failed)&quot;,
+  &quot;error_summary&quot;: &quot;one-line reason (when failed)&quot;
 }
 </code></pre>
 <p><strong>Note:</strong> The structure of <code>result</code> depends on the job type:

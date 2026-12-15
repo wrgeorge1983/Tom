@@ -431,7 +431,7 @@
 <h3 id="raw-output-mode">Raw Output Mode</h3>
 <p>Set <code>raw_output=true</code> to opt out of the JobResponse envelope and get plain text (<code>text/plain</code>). Useful for piping output to other tools.</p>
 <p><strong>Requires:</strong> <code>wait=true</code></p>
-<p><strong>Error responses:</strong> Returns appropriate HTTP status codes (404, 500, 502) with plain text error messages. 500 indicates a queue infrastructure failure; 502 indicates the device command failed.</p>
+<p><strong>Error responses:</strong> Returns appropriate HTTP status codes (404, 500, 502, 504) with plain text error messages. 500 indicates a queue infrastructure failure; 502 indicates the device command failed; 504 means there was no result in time, and the job may still complete.</p>
 <h2 id="start-a-job-device-via-inventory">Start a job (device via inventory)</h2>
 <h3 id="single-command-sync-or-async">Single command (sync or async)</h3>
 <ul>
@@ -448,7 +448,8 @@
 - <code>parser</code> (<code>textfsm</code> or <code>ttp</code>): Parser to use
 - <code>template</code> (string): Template filename to use for parsing
 - <code>include_raw</code> (bool): Include raw output along with parsed data
-- <code>username</code>/<code>password</code>: Optional inline credential override</p>
+- <code>username</code>/<code>password</code>: Optional inline credential override
+- <code>adapter</code>, <code>adapter_driver</code>, <code>credential_id</code>: Replace the device's inventory values for this request. With a driver and a credential, the host need not be in inventory</p>
 <p><strong>Behavior:</strong>
 - If <code>wait=true</code>, API returns parsed or raw output depending on parameters.
 - If <code>wait=false</code>, API returns a job object with <code>job_id</code> to poll.
