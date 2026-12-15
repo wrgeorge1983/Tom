@@ -5,6 +5,7 @@ import time
 
 import saq
 import saq.types
+from saq.job import Job
 
 from tom_worker.job_info import format_age, job_age, job_info
 from tom_worker.monitoring import record_job_stats
@@ -15,21 +16,31 @@ logger = logging.getLogger(__name__)
 
 async def before_job_process(ctx: saq.types.Context):
     """Record job start time for duration tracking."""
-    job = ctx.get("job")
-    worker_id = ctx.get("worker_id", "unknown")
-
     ctx["job_start_time"] = time.time()
 
-    if job is None:
-        logger.info(f"Worker {worker_id}: Starting job unknown")
-        return
 
+def job_progress(job: Job) -> str:
+    """How far a job has got, for log lines."""
+    retry_state = job.meta.get(RETRY_STATE_KEY, {})
+    return (
+        f"execution {retry_state.get('executions', '?')}"
+        f"/{retry_state.get('budget', '?')}, dequeue {job.attempts}, "
+        f"{format_age(job_age(job))}"
+    )
+
+
+def log_job_start(ctx: saq.types.Context) -> None:
+    """Log that a job has its device and is about to use it.
+
+    Called once the device lease is held, because SAQ's own hook also runs for
+    every poll of a busy device.
+    """
+    job = ctx["job"]
     info = job_info(job)
     logger.info(
-        f"Worker {worker_id}: Starting job {job.id} "
+        f"Worker {ctx.get('worker_id', 'unknown')}: Starting job {job.id} "
         f"[{job.function}] for device {info.label} "
-        f"(dequeue {job.attempts}, {format_age(job_age(job))}, "
-        f"commands: {len(info.commands)})"
+        f"({job_progress(job)}, commands: {len(info.commands)})"
     )
 
 
@@ -61,12 +72,7 @@ async def after_job_process(ctx: saq.types.Context):
     if "job_start_time" in ctx:
         duration = time.time() - ctx["job_start_time"]
 
-    retry_state = job.meta.get(RETRY_STATE_KEY, {})
-    progress = (
-        f"execution {retry_state.get('executions', '?')}"
-        f"/{retry_state.get('budget', '?')}, dequeue {job.attempts}, "
-        f"{format_age(job_age(job))}"
-    )
+    progress = job_progress(job)
 
     if status == "success":
         logger.info(
