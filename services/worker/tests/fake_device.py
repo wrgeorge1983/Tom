@@ -17,12 +17,18 @@ class FakeDevice:
     hostname: str = "router1"
     username: str = "admin"
     password: str = "login-password"
-    # Sessions start at the '>' prompt and must 'enable' with the login password.
+    # Sessions start at the '>' prompt and must 'enable'.
     requires_enable: bool = False
+    # None means 'enable' takes the login password.
+    enable_password: str | None = None
     # Key exchange algorithms the server offers. None means asyncssh's defaults.
     kex_algs: list[str] | None = None
     # Seconds the 'show slow' command takes to answer.
     slow_command_seconds: float = 3.0
+    # Seconds the server takes to check a password.
+    slow_login_seconds: float = 0.0
+    # Seconds between opening a session and its first prompt.
+    slow_prompt_seconds: float = 0.0
 
     outputs: dict[str, str] = field(
         default_factory=lambda: {
@@ -34,6 +40,9 @@ class FakeDevice:
     # Every line a client has sent, passwords excluded.
     commands: list[str] = field(default_factory=list)
     privileged_sessions: int = 0
+    # SSH connections accepted so far, and those open now.
+    connections: int = 0
+    open_connections: set[asyncssh.SSHServerConnection] = field(default_factory=set)
     port: int = 0
 
     _server: asyncssh.SSHAcceptor | None = None
@@ -42,13 +51,22 @@ class FakeDevice:
         device = self
 
         class Server(asyncssh.SSHServer):
+            def connection_made(self, conn: asyncssh.SSHServerConnection) -> None:
+                self.conn = conn
+                device.connections += 1
+                device.open_connections.add(conn)
+
+            def connection_lost(self, exc: Exception | None) -> None:
+                device.open_connections.discard(self.conn)
+
             def begin_auth(self, username: str) -> bool:
                 return True
 
             def password_auth_supported(self) -> bool:
                 return True
 
-            def validate_password(self, username: str, password: str) -> bool:
+            async def validate_password(self, username: str, password: str) -> bool:
+                await asyncio.sleep(device.slow_login_seconds)
                 return username == device.username and password == device.password
 
         options = {}
@@ -68,6 +86,10 @@ class FakeDevice:
     async def stop(self) -> None:
         if self._server is not None:
             self._server.close()
+            # wait_closed() waits for clients too, so one that never hangs up
+            # would block it.
+            for conn in list(self.open_connections):
+                conn.abort()
             await self._server.wait_closed()
 
     async def _session(self, process: asyncssh.SSHServerProcess) -> None:
@@ -84,6 +106,7 @@ class FakeDevice:
 
         if privileged:
             self.privileged_sessions += 1
+        await asyncio.sleep(self.slow_prompt_seconds)
         process.stdout.write(prompt())
 
         try:
@@ -103,7 +126,7 @@ class FakeDevice:
                     entered = (await process.stdin.readline()).strip()
                     process.channel.set_echo(True)
                     process.stdout.write("\n")
-                    if entered == self.password:
+                    if entered == (self.enable_password or self.password):
                         privileged = True
                         self.privileged_sessions += 1
                         reply()

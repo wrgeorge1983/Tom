@@ -1,11 +1,12 @@
 """The adapters against an SSH server that behaves like a device CLI."""
 
 import asyncio
+import socket
 
 import asyncssh
 import pytest
 from netmiko.exceptions import NetmikoTimeoutException, ReadTimeout
-from scrapli.exceptions import ScrapliTimeout
+from scrapli.exceptions import ScrapliPrivilegeError, ScrapliTimeout
 
 from tom_shared.models import (
     InlineSSHCredential,
@@ -169,6 +170,78 @@ async def test_scrapli_timeout_socket_limits_the_wait_for_a_silent_host(silent_p
     with pytest.raises(ScrapliTimeout, match="Timed out connecting"):
         async with asyncio.timeout(5):
             await adapter.connect()
+
+
+@pytest.mark.parametrize(
+    "device",
+    [{"slow_login_seconds": 2.0}, {"slow_prompt_seconds": 2.0}],
+    indirect=True,
+    ids=["login", "prompt"],
+)
+@BOTH_ADAPTERS
+async def test_a_cancelled_connect_leaves_no_connection_open(device, make_adapter):
+    """A job that times out while connecting gives up its device on return."""
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(1):
+            await make_adapter(device).connect()
+
+    await asyncio.sleep(0.2)
+    assert device.connections == 1
+    assert not device.open_connections
+
+    await asyncio.sleep(2.5)
+    assert device.connections == 1
+    assert not device.open_connections
+
+
+async def test_netmiko_cancelled_before_tcp_connects_hangs_up_without_logging_in():
+    loop = asyncio.get_running_loop()
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen(0)
+        server.setblocking(False)
+        port = server.getsockname()[1]
+
+        # Fills the backlog, so the adapter's connection waits to be accepted.
+        with socket.create_connection(("127.0.0.1", port)):
+            adapter = NetmikoAdapter(
+                host="127.0.0.1",
+                port=port,
+                device_type="cisco_ios",
+                credential=SSHCredentials("test", "admin", "password"),
+            )
+            connecting = asyncio.create_task(adapter.connect())
+            await asyncio.sleep(0.3)
+            connecting.cancel()
+            await asyncio.sleep(0.3)
+            assert not connecting.done()
+
+            (await loop.sock_accept(server))[0].close()
+            async with asyncio.timeout(10):
+                client, _ = await loop.sock_accept(server)
+            with client:
+                with pytest.raises(asyncio.CancelledError):
+                    await connecting
+
+                received = b""
+                async with asyncio.timeout(1):
+                    while chunk := await loop.sock_recv(client, 4096):
+                        received += chunk
+
+    # At most the SSH version line, so no key exchange and no login.
+    version, _, rest = received.partition(b"\r\n")
+    assert version == b"" or version.startswith(b"SSH-2.0-")
+    assert rest == b""
+
+
+@device_options(requires_enable=True, enable_password="enable-password")
+async def test_scrapli_refused_privileged_mode_leaves_no_connection_open(device):
+    with pytest.raises(ScrapliPrivilegeError):
+        await scrapli(device, password_as_secret=True).connect()
+
+    await asyncio.sleep(0.2)
+    assert device.connections == 1
+    assert not device.open_connections
 
 
 @device_options(kex_algs=[LEGACY_KEX])
