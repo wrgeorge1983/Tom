@@ -15,7 +15,7 @@ COPY services/controller/pyproject.toml .
 RUN uv sync --locked --no-install-project --no-editable --no-dev
 
 # Copy the rest of the project
-COPY --chown=app:app services/controller/ /app/services/controller/
+COPY services/controller/ /app/services/controller/
 RUN uv sync --locked --no-editable --no-dev
 
 
@@ -24,7 +24,7 @@ RUN uv sync --locked --no-editable --no-dev
 FROM python:3.13-slim-trixie
 
 # Copy installed environment only, not source code
-COPY --from=builder --chown=app:app /app /app
+COPY --from=builder /app /app
 
 WORKDIR /app/services/controller
 
