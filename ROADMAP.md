@@ -13,8 +13,8 @@ Reliability of the path that touches devices.
 
 - Adapter tests: remaining platforms
   - `services/worker/tests/test_live_devices.py` runs read-only checks against
-    real devices. IOS, IOS-XE, NX-OS, ASA and PAN-OS pass. Arista EOS, Junos and
-    IOS-XR have not been run.
+    real devices. IOS, IOS-XE, NX-OS, ASA and PAN-OS pass. Arista EOS has not
+    been run.
 
 ## Next
 

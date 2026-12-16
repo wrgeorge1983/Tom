@@ -52,6 +52,45 @@ async def silent_port():
     await server.wait_closed()
 
 
+@pytest.fixture
+async def stalled_port(device):
+    """A port that reaches the device, until the client sends its half of the
+    key exchange. That message and later ones are never delivered.
+    """
+    # The message types of SSH_MSG_KEX_ECDH_INIT and SSH_MSG_KEX_DH_GEX_INIT.
+    key_exchange_init = (30, 32)
+    tasks = []
+
+    async def to_device(reader, writer):
+        writer.write(await reader.readline())
+        stalled = False
+        while True:
+            length = await reader.readexactly(4)
+            packet = await reader.readexactly(int.from_bytes(length))
+            # The first byte is the padding length, and the second the type.
+            stalled = stalled or packet[1] in key_exchange_init
+            if not stalled:
+                writer.write(length + packet)
+
+    async def to_client(reader, writer):
+        while data := await reader.read(4096):
+            writer.write(data)
+
+    async def relay(reader, writer):
+        device_reader, device_writer = await asyncio.open_connection(
+            "127.0.0.1", device.port
+        )
+        tasks.append(asyncio.create_task(to_device(reader, device_writer)))
+        tasks.append(asyncio.create_task(to_client(device_reader, writer)))
+
+    server = await asyncio.start_server(relay, "127.0.0.1", 0)
+    yield server.sockets[0].getsockname()[1]
+    server.close()
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
 def device_options(**options):
     return pytest.mark.parametrize("device", [options], indirect=True, ids=[""])
 
@@ -215,6 +254,58 @@ async def test_netmiko_banner_timeout_limits_the_wait_for_a_silent_host(silent_p
     with pytest.raises(NetmikoTimeoutException):
         async with asyncio.timeout(5):
             await adapter.connect()
+
+
+async def test_netmiko_says_when_a_host_sends_no_ssh_version(silent_port):
+    adapter = NetmikoAdapter(
+        host="127.0.0.1",
+        port=silent_port,
+        device_type="cisco_ios",
+        credential=SSHCredentials("test", "admin", "password"),
+        options=NetmikoAdapterOptions(conn_timeout=0.5),
+    )
+
+    with pytest.raises(NetmikoTimeoutException) as failure:
+        await adapter.connect()
+
+    message = str(failure.value)
+    assert f"127.0.0.1:{silent_port}" in message
+    assert "sent no SSH version within 0.5s (conn_timeout)" in message
+
+
+@pytest.mark.parametrize(
+    ("device", "method"),
+    [
+        (
+            {"kex_algs": ["diffie-hellman-group-exchange-sha256"]},
+            "diffie-hellman-group-exchange-sha256 (2048 bits)",
+        ),
+        (
+            {"kex_algs": ["curve25519-sha256@libssh.org"]},
+            "curve25519-sha256@libssh.org",
+        ),
+    ],
+    indirect=["device"],
+    ids=["group exchange", "curve25519"],
+)
+async def test_netmiko_names_the_key_exchange_that_ran_out_of_time(
+    device, stalled_port, method
+):
+    adapter = NetmikoAdapter(
+        host="127.0.0.1",
+        port=stalled_port,
+        device_type="cisco_ios",
+        credential=credentials(device),
+        options=NetmikoAdapterOptions(conn_timeout=1),
+    )
+
+    with pytest.raises(NetmikoTimeoutException) as failure:
+        await adapter.connect()
+
+    message = str(failure.value)
+    assert f"127.0.0.1:{stalled_port} did not finish within 1s (conn_timeout)" in message
+    assert f"Method: {method}. " in message
+    assert "disabled_algorithms" in message
 
 
 async def test_scrapli_timeout_socket_limits_the_wait_for_a_silent_host(silent_port):
