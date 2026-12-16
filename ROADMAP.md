@@ -11,10 +11,15 @@ Completed work is recorded in the release tags and git history.
 
 Reliability of the path that touches devices.
 
-- Adapter tests: remaining platforms
-  - `services/worker/tests/test_live_devices.py` runs read-only checks against
-    real devices. IOS, IOS-XE, NX-OS, ASA and PAN-OS pass. Arista EOS has not
-    been run.
+- Upgrade asyncssh to 2.24 or later
+  - Where the system has nettle 4, 2.21.0 crashes the whole worker when a
+    connection uses a umac MAC. The worker image has nettle 3, until its base
+    image changes.
+- Netmiko's `arista_eos` driver
+  - `services/worker/tests/test_live_devices.py` passes on EOS 4.8.3 with
+    Netmiko's `dell_force10` and Scrapli's `arista_eos`. Netmiko's `arista_eos`
+    cannot log in there, because that EOS does not confirm `terminal width`. It
+    has not been run on a newer EOS.
 
 ## Next
 
