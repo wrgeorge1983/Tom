@@ -27,7 +27,10 @@ class NetmikoAdapterOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     conn_timeout: Optional[float] = Field(
-        default=None, gt=0, description="Seconds to wait for the TCP connection"
+        default=None,
+        gt=0,
+        description="Seconds to wait for the TCP connection, and again for the "
+        "SSH handshake up to login",
     )
     auth_timeout: Optional[float] = Field(
         default=None, gt=0, description="Seconds to wait for authentication"

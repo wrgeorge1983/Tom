@@ -11,10 +11,11 @@ Completed work is recorded in the release tags and git history.
 
 Reliability of the path that touches devices.
 
-- Adapter tests: remaining platforms
-  - `services/worker/tests/test_live_devices.py` runs read-only checks against
-    real devices. IOS, IOS-XE, NX-OS, ASA and PAN-OS pass. Arista EOS, Junos and
-    IOS-XR have not been run.
+- Netmiko's `arista_eos` driver
+  - `services/worker/tests/test_live_devices.py` passes on EOS 4.8.3 with
+    Netmiko's `dell_force10` and Scrapli's `arista_eos`. Netmiko's `arista_eos`
+    cannot log in there, because that EOS does not confirm `terminal width`. It
+    has not been run on a newer EOS.
 
 ## Next
 

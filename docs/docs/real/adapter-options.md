@@ -10,7 +10,7 @@ Apart from `password_as_secret`, each option is passed to Netmiko's `ConnectHand
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `conn_timeout` | seconds | Time allowed for the TCP connection. Netmiko's default is 10. |
+| `conn_timeout` | seconds | Time allowed for the TCP connection, and then again for the SSH handshake up to login. Netmiko's default is 10. |
 | `auth_timeout` | seconds | Time allowed for authentication |
 | `banner_timeout` | seconds | Time allowed for the SSH banner. Netmiko's default is 15. |
 | `read_timeout_override` | seconds | Time allowed for each command's output. Defaults to the request's `timeout`. |
@@ -104,6 +104,15 @@ adapter_options:
   disabled_algorithms:
     kex:
       - diffie-hellman-group-exchange-sha256
+```
+
+A device whose key exchange is too slow, reached through Netmiko. Dell OS9 on the S4048-ON answers `diffie-hellman-group-exchange-sha1` with an 8192-bit group, which can take a worker with little CPU longer than `conn_timeout`:
+
+```yaml
+adapter_options:
+  disabled_algorithms:
+    kex:
+      - diffie-hellman-group-exchange-sha1
 ```
 
 A Cisco ASA that logs the user in at a privileged prompt:

@@ -17,7 +17,7 @@ RUN uv sync --locked --no-install-project --no-editable --no-dev && \
     find .venv -type d -name "ntc_templates" -exec sh -c 'cd {} && rm -rf templates && mkdir templates && touch templates/__init__.py' \; 2>/dev/null || true
 
 # Copy the rest of the project
-COPY --chown=app:app services/worker/ /app/services/worker
+COPY services/worker/ /app/services/worker
 RUN  uv pip install --no-deps .
 
 RUN .venv/bin/python -m compileall -q /app
@@ -26,7 +26,7 @@ RUN .venv/bin/python -m compileall -q /app
 FROM python:3.13-slim-trixie
 
 # Copy from builder
-COPY --from=builder --chown=app:app /app /app
+COPY --from=builder /app /app
 
 WORKDIR /app/services/worker
 
