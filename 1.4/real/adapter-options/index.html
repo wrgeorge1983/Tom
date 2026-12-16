@@ -415,7 +415,7 @@
 <tr>
 <td><code>conn_timeout</code></td>
 <td>seconds</td>
-<td>Time allowed for the TCP connection. Netmiko's default is 10.</td>
+<td>Time allowed for the TCP connection, and then again for the SSH handshake up to login. Netmiko's default is 10.</td>
 </tr>
 <tr>
 <td><code>auth_timeout</code></td>
@@ -576,6 +576,12 @@
   disabled_algorithms:
     kex:
       - diffie-hellman-group-exchange-sha256
+</code></pre>
+<p>A device whose key exchange is too slow, reached through Netmiko. Dell OS9 on the S4048-ON answers <code>diffie-hellman-group-exchange-sha1</code> with an 8192-bit group, which can take a worker with little CPU longer than <code>conn_timeout</code>:</p>
+<pre><code class="language-yaml">adapter_options:
+  disabled_algorithms:
+    kex:
+      - diffie-hellman-group-exchange-sha1
 </code></pre>
 <p>A Cisco ASA that logs the user in at a privileged prompt:</p>
 <pre><code class="language-yaml">adapter_options:
