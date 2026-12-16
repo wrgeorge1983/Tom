@@ -11,10 +11,6 @@ Completed work is recorded in the release tags and git history.
 
 Reliability of the path that touches devices.
 
-- Upgrade asyncssh to 2.24 or later
-  - Where the system has nettle 4, 2.21.0 crashes the whole worker when a
-    connection uses a umac MAC. The worker image has nettle 3, until its base
-    image changes.
 - Netmiko's `arista_eos` driver
   - `services/worker/tests/test_live_devices.py` passes on EOS 4.8.3 with
     Netmiko's `dell_force10` and Scrapli's `arista_eos`. Netmiko's `arista_eos`
